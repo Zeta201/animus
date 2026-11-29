@@ -42,7 +42,6 @@ module gemm_controller #(
     output wire signed [ACC_WIDTH-1:0] c_rd_data,
     output wire                        c_rd_valid,
 
-    // Synthetic second requester for arbitration testing only, real hardware never drives these
     input  wire                        ext_act_req_en,
     input  wire                        ext_act_req_we,
     input  wire [$clog2(MAX_M*MAX_K)-1:0] ext_act_req_addr,
@@ -171,14 +170,11 @@ module gemm_controller #(
     wire [ACT_ADDR_WIDTH-1:0] a_wr_addr_lin = a_wr_row * MAX_K + a_wr_k;
     wire [WGT_ADDR_WIDTH-1:0] b_wr_addr_lin = b_wr_k * MAX_N + b_wr_col;
 
-    // forward declared since the loader and write drain processes below assign these but the port 0 mux above needs them
     reg ld_act_bank_en;
     reg [ACT_ADDR_WIDTH-1:0] ld_act_bank_addr;
     reg ld_wgt_bank_en;
     reg [WGT_ADDR_WIDTH-1:0] ld_wgt_bank_addr;
     reg act_wr_issuing_prev, wgt_wr_issuing_prev;
-
-    // port 0 is shared by the host write path and the loader's read path since writes only happen while idle and the loader only runs while busy, port 1 is exposed externally for synthetic arbitration testing
 
     wire                       act_p0_en, act_p0_we;
     wire [ACT_ADDR_WIDTH-1:0]  act_p0_addr;
@@ -242,8 +238,6 @@ module gemm_controller #(
         .error      (wgt_bank_error)
     );
 
-    // a write pulse is queued here and drained into port 0 with retry against bank stalls so a conflict with the synthetic second requester never drops a write
-
     wire act_wr_success = act_wr_issuing_prev && !act_p0_stall;
     wire wgt_wr_success = wgt_wr_issuing_prev && !wgt_p0_stall;
 
@@ -287,7 +281,6 @@ module gemm_controller #(
         .count    ()
     );
 
-    // the write drain always wins port 0 over the loader, a pending host write can still be draining in the cycle busy first goes high and a loader request that loses this round just retries like any other stall
     wire act_wr_issue = act_wrfifo_rd_valid;
     wire wgt_wr_issue = wgt_wrfifo_rd_valid;
 
@@ -336,8 +329,6 @@ module gemm_controller #(
         .rd_valid (c_rd_valid),
         .error    (out_sram_error)
     );
-
-    // the loader fills the inactive side while the active side is copied into tile_feeder for the array to consume, so the next tile loads while the current one computes
 
     reg                        act_db_wr_en;
     reg  [ACT_DB_ADDR_W-1:0]   act_db_wr_addr;
@@ -478,7 +469,6 @@ module gemm_controller #(
 
     reg act_swap_seen, wgt_swap_seen;
 
-    // the tile the loader is currently fetching into the inactive side, always one tile ahead of the tile compute is working on
     reg ld_valid;
     reg [DIM_BITS-1:0] ld_m0, ld_n0, ld_k0;
     reg [DIM_BITS-1:0] ld_rows, ld_cols;
@@ -807,7 +797,6 @@ module gemm_controller #(
         end
     end
 
-    // fetches the tile ahead of compute into the inactive double buffer side, holding each request steady across stall cycles so a losing arbitration round retries instead of getting dropped
     always @(posedge clk or negedge rst_n) begin
         if (!rst_n) begin
             ld_act_bank_en   <= 1'b0;
@@ -867,7 +856,6 @@ module gemm_controller #(
                         ld_wgt_k_cnt <= ld_wgt_k_cnt + 1'b1;
                     end
                 end else begin
-                    // a bank conflict stalled this request so retry the same address
                     ld_wgt_bank_en <= 1'b1;
                 end
             end

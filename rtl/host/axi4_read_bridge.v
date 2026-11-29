@@ -1,4 +1,4 @@
-// adapts a generic memory mapped read port, matching dma_channel's src_en and src_addr convention, into single beat AXI4 read transactions, dma_channel already tolerates a variable latency response on this port since it just waits for rd_valid however many cycles that takes, so no buffering is needed here, unlike the write side
+// Adapts a generic memory mapped read port, matching dma_channel's src_en and src_addr convention, into single beat AXI4 read transactions, dma_channel already tolerates a variable latency response on this port since it just waits for rd_valid however many cycles that takes, so no buffering is needed here, unlike the write side.
 module axi4_read_bridge #(
     parameter DATA_WIDTH     = 8,
     parameter ADDR_WIDTH     = 8,

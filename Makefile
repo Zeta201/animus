@@ -25,8 +25,12 @@ RTL_AXI4LITE_REGS := rtl/host/axi4lite_slave_regs.v rtl/command/command_processo
 RTL_AXI4_RBRIDGE  := rtl/host/axi4_read_bridge.v tb/reference/axi4_slave_mem.v
 RTL_AXI4_WBRIDGE  := rtl/host/axi4_write_bridge.v rtl/memory/request_fifo.v tb/reference/axi4_slave_mem.v
 RTL_HOST_SYSTEM   := rtl/host/axi4lite_slave_regs.v rtl/host/axi4_read_bridge.v rtl/host/axi4_write_bridge.v rtl/command/command_processor.v rtl/dma/dma_channel.v rtl/memory/activation_sram.v rtl/memory/weight_sram.v $(RTL_CONTROLLER) tb/reference/axi4_slave_mem.v
+RTL_GEMM_IN_ADAPTER  := rtl/controller/gemm_input_adapter.v rtl/memory/request_fifo.v
+RTL_GEMM_OUT_ADAPTER := rtl/controller/gemm_output_adapter.v
+RTL_AXI4_INTERCONNECT := rtl/host/axi4_interconnect.v rtl/dma/dma_arbiter.v rtl/host/axi4_read_bridge.v rtl/host/axi4_write_bridge.v rtl/memory/request_fifo.v tb/reference/axi4_slave_mem.v
+RTL_ANIMUS_TOP := rtl/host/axi4lite_slave_regs.v rtl/host/axi4_read_bridge.v rtl/host/axi4_write_bridge.v rtl/host/axi4_interconnect.v rtl/command/command_processor.v rtl/dma/dma_arbiter.v rtl/dma/dma_channel.v rtl/controller/gemm_input_adapter.v rtl/controller/gemm_output_adapter.v $(RTL_CONTROLLER) rtl/top/animus_top.v tb/reference/axi4_slave_mem.v
 
-TESTS := pe_tb pe_param_tb pe_array_tb tile_feeder_tb tile_feeder_config_tb tile_feeder_invalid_tb gemm_datapath_tb gemm_controller_tb tiled_gemm_tb activation_sram_tb weight_sram_tb output_sram_tb accumulator_sram_tb memory_arbiter_tb banked_memory_tb double_buffer_tb request_fifo_tb gemm_overlap_tb gemm_arbitration_tb memory_bandwidth_tb dma_arbiter_tb dma_channel_tb dma_engine_tb command_processor_tb command_processor_system_tb axi4lite_slave_regs_tb axi4_read_bridge_tb axi4_write_bridge_tb host_interface_system_tb
+TESTS := pe_tb pe_param_tb pe_array_tb tile_feeder_tb tile_feeder_config_tb tile_feeder_invalid_tb gemm_datapath_tb gemm_controller_tb tiled_gemm_tb activation_sram_tb weight_sram_tb output_sram_tb accumulator_sram_tb memory_arbiter_tb banked_memory_tb double_buffer_tb request_fifo_tb gemm_overlap_tb gemm_arbitration_tb memory_bandwidth_tb dma_arbiter_tb dma_channel_tb dma_engine_tb command_processor_tb command_processor_system_tb axi4lite_slave_regs_tb axi4_read_bridge_tb axi4_write_bridge_tb host_interface_system_tb gemm_input_adapter_tb gemm_output_adapter_tb axi4_interconnect_tb animus_top_tb
 
 SRC_pe_tb                  := $(RTL_PE) tb/unit/pe_tb.v
 SRC_pe_param_tb             := $(RTL_PE) tb/unit/pe_param_tb.v
@@ -57,6 +61,10 @@ SRC_axi4lite_slave_regs_tb      := $(RTL_AXI4LITE_REGS) tb/unit/axi4lite_slave_r
 SRC_axi4_read_bridge_tb         := $(RTL_AXI4_RBRIDGE) tb/unit/axi4_read_bridge_tb.v
 SRC_axi4_write_bridge_tb        := $(RTL_AXI4_WBRIDGE) tb/unit/axi4_write_bridge_tb.v
 SRC_host_interface_system_tb    := $(RTL_HOST_SYSTEM) tb/integration/host_interface_system_tb.v
+SRC_gemm_input_adapter_tb       := $(RTL_GEMM_IN_ADAPTER) tb/unit/gemm_input_adapter_tb.v
+SRC_gemm_output_adapter_tb      := $(RTL_GEMM_OUT_ADAPTER) tb/unit/gemm_output_adapter_tb.v
+SRC_axi4_interconnect_tb        := $(RTL_AXI4_INTERCONNECT) tb/unit/axi4_interconnect_tb.v
+SRC_animus_top_tb               := $(RTL_ANIMUS_TOP) tb/integration/animus_top_tb.v
 
 .DEFAULT_GOAL := regression
 .PHONY: all regression clean $(TESTS)
