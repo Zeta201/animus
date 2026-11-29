@@ -13,7 +13,13 @@ module tiled_gemm_tb;
     wire busy, done, error;
     wire [2:0] error_code;
     reg [3:0] c_rd_row, c_rd_col;
+    reg c_rd_en;
     wire signed [31:0] c_rd_data;
+    wire c_rd_valid;
+    reg ext_act_req_en=0, ext_act_req_we=0; reg [9:0] ext_act_req_addr=0; reg signed [7:0] ext_act_req_wr_data=0;
+    wire signed [7:0] ext_act_rd_data; wire ext_act_rd_valid, ext_act_stall;
+    reg ext_wgt_req_en=0, ext_wgt_req_we=0; reg [9:0] ext_wgt_req_addr=0; reg signed [7:0] ext_wgt_req_wr_data=0;
+    wire signed [7:0] ext_wgt_rd_data; wire ext_wgt_rd_valid, ext_wgt_stall;
 
     gemm_controller #(.MAX_K(64)) dut (
         .clk(clk), .rst_n(rst_n), .start(start),
@@ -21,7 +27,13 @@ module tiled_gemm_tb;
         .a_wr_en(a_wr_en), .a_wr_row(a_wr_row), .a_wr_k(a_wr_k), .a_wr_data(a_wr_data),
         .b_wr_en(b_wr_en), .b_wr_k(b_wr_k), .b_wr_col(b_wr_col), .b_wr_data(b_wr_data),
         .busy(busy), .done(done), .error(error), .error_code(error_code),
-        .c_rd_row(c_rd_row), .c_rd_col(c_rd_col), .c_rd_data(c_rd_data)
+        .c_rd_row(c_rd_row), .c_rd_col(c_rd_col), .c_rd_en(c_rd_en), .c_rd_data(c_rd_data), .c_rd_valid(c_rd_valid),
+        .ext_act_req_en(ext_act_req_en), .ext_act_req_we(ext_act_req_we), .ext_act_req_addr(ext_act_req_addr),
+        .ext_act_req_wr_data(ext_act_req_wr_data), .ext_act_rd_data(ext_act_rd_data),
+        .ext_act_rd_valid(ext_act_rd_valid), .ext_act_stall(ext_act_stall),
+        .ext_wgt_req_en(ext_wgt_req_en), .ext_wgt_req_we(ext_wgt_req_we), .ext_wgt_req_addr(ext_wgt_req_addr),
+        .ext_wgt_req_wr_data(ext_wgt_req_wr_data), .ext_wgt_rd_data(ext_wgt_rd_data),
+        .ext_wgt_rd_valid(ext_wgt_rd_valid), .ext_wgt_stall(ext_wgt_stall)
     );
 
     integer errors;
@@ -31,6 +43,9 @@ module tiled_gemm_tb;
     endtask
     task load_b(input [5:0] k, input [3:0] col, input signed [7:0] d);
         begin b_wr_en=1; b_wr_k=k; b_wr_col=col; b_wr_data=d; @(negedge clk); b_wr_en=0; end
+    endtask
+    task do_read(input [3:0] row, input [3:0] col);
+        begin c_rd_row=row; c_rd_col=col; c_rd_en=1; @(negedge clk); c_rd_en=0; end
     endtask
 
     task run_gemm(input [15:0] m, input [15:0] n, input [15:0] k);
@@ -48,7 +63,7 @@ module tiled_gemm_tb;
         rst_n=0; start=0; matrix_m=0; matrix_n=0; matrix_k=0;
         a_wr_en=0; a_wr_row=0; a_wr_k=0; a_wr_data=0;
         b_wr_en=0; b_wr_k=0; b_wr_col=0; b_wr_data=0;
-        c_rd_row=0; c_rd_col=0;
+        c_rd_row=0; c_rd_col=0; c_rd_en=0;
         @(negedge clk); rst_n=1;
 
         // t1_min_1x1x1
@@ -56,8 +71,8 @@ module tiled_gemm_tb;
         load_b(0, 0, -8'sd69);
         run_gemm(1, 1, 1);
         if (error) begin $display("FAIL t1_min_1x1x1: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd6693) begin $display("FAIL t1_min_1x1x1: C[0][0]=%0d expected -6693", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd6693) begin $display("FAIL t1_min_1x1x1: C[0][0]=%0d valid=%b expected -6693", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // t2_small_2x2x2
@@ -71,14 +86,14 @@ module tiled_gemm_tb;
         load_b(1, 1, -8'sd120);
         run_gemm(2, 2, 2);
         if (error) begin $display("FAIL t2_small_2x2x2: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd10324) begin $display("FAIL t2_small_2x2x2: C[0][0]=%0d expected 10324", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd3215) begin $display("FAIL t2_small_2x2x2: C[0][1]=%0d expected 3215", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd9260) begin $display("FAIL t2_small_2x2x2: C[1][0]=%0d expected 9260", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd4437) begin $display("FAIL t2_small_2x2x2: C[1][1]=%0d expected 4437", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd10324) begin $display("FAIL t2_small_2x2x2: C[0][0]=%0d valid=%b expected 10324", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd3215) begin $display("FAIL t2_small_2x2x2: C[0][1]=%0d valid=%b expected 3215", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd9260) begin $display("FAIL t2_small_2x2x2: C[1][0]=%0d valid=%b expected 9260", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd4437) begin $display("FAIL t2_small_2x2x2: C[1][1]=%0d valid=%b expected 4437", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // t3_one_array_tile_4x4x4
@@ -116,38 +131,38 @@ module tiled_gemm_tb;
         load_b(3, 3, 8'sd114);
         run_gemm(4, 4, 4);
         if (error) begin $display("FAIL t3_one_array_tile_4x4x4: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd18563) begin $display("FAIL t3_one_array_tile_4x4x4: C[0][0]=%0d expected -18563", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd2604) begin $display("FAIL t3_one_array_tile_4x4x4: C[0][1]=%0d expected 2604", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd2488) begin $display("FAIL t3_one_array_tile_4x4x4: C[0][2]=%0d expected -2488", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd6240) begin $display("FAIL t3_one_array_tile_4x4x4: C[0][3]=%0d expected 6240", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd11039) begin $display("FAIL t3_one_array_tile_4x4x4: C[1][0]=%0d expected -11039", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd11664) begin $display("FAIL t3_one_array_tile_4x4x4: C[1][1]=%0d expected -11664", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd803) begin $display("FAIL t3_one_array_tile_4x4x4: C[1][2]=%0d expected 803", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd6440) begin $display("FAIL t3_one_array_tile_4x4x4: C[1][3]=%0d expected 6440", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd9948) begin $display("FAIL t3_one_array_tile_4x4x4: C[2][0]=%0d expected -9948", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd5429) begin $display("FAIL t3_one_array_tile_4x4x4: C[2][1]=%0d expected 5429", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd8592) begin $display("FAIL t3_one_array_tile_4x4x4: C[2][2]=%0d expected -8592", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd12945) begin $display("FAIL t3_one_array_tile_4x4x4: C[2][3]=%0d expected -12945", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd35831) begin $display("FAIL t3_one_array_tile_4x4x4: C[3][0]=%0d expected 35831", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd8278) begin $display("FAIL t3_one_array_tile_4x4x4: C[3][1]=%0d expected -8278", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd25632) begin $display("FAIL t3_one_array_tile_4x4x4: C[3][2]=%0d expected 25632", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd3486) begin $display("FAIL t3_one_array_tile_4x4x4: C[3][3]=%0d expected -3486", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd18563) begin $display("FAIL t3_one_array_tile_4x4x4: C[0][0]=%0d valid=%b expected -18563", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd2604) begin $display("FAIL t3_one_array_tile_4x4x4: C[0][1]=%0d valid=%b expected 2604", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd2488) begin $display("FAIL t3_one_array_tile_4x4x4: C[0][2]=%0d valid=%b expected -2488", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd6240) begin $display("FAIL t3_one_array_tile_4x4x4: C[0][3]=%0d valid=%b expected 6240", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd11039) begin $display("FAIL t3_one_array_tile_4x4x4: C[1][0]=%0d valid=%b expected -11039", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd11664) begin $display("FAIL t3_one_array_tile_4x4x4: C[1][1]=%0d valid=%b expected -11664", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd803) begin $display("FAIL t3_one_array_tile_4x4x4: C[1][2]=%0d valid=%b expected 803", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd6440) begin $display("FAIL t3_one_array_tile_4x4x4: C[1][3]=%0d valid=%b expected 6440", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd9948) begin $display("FAIL t3_one_array_tile_4x4x4: C[2][0]=%0d valid=%b expected -9948", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd5429) begin $display("FAIL t3_one_array_tile_4x4x4: C[2][1]=%0d valid=%b expected 5429", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd8592) begin $display("FAIL t3_one_array_tile_4x4x4: C[2][2]=%0d valid=%b expected -8592", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd12945) begin $display("FAIL t3_one_array_tile_4x4x4: C[2][3]=%0d valid=%b expected -12945", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd35831) begin $display("FAIL t3_one_array_tile_4x4x4: C[3][0]=%0d valid=%b expected 35831", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd8278) begin $display("FAIL t3_one_array_tile_4x4x4: C[3][1]=%0d valid=%b expected -8278", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd25632) begin $display("FAIL t3_one_array_tile_4x4x4: C[3][2]=%0d valid=%b expected 25632", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd3486) begin $display("FAIL t3_one_array_tile_4x4x4: C[3][3]=%0d valid=%b expected -3486", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // t4_multi_mn_5x5x5
@@ -203,56 +218,56 @@ module tiled_gemm_tb;
         load_b(4, 4, 8'sd48);
         run_gemm(5, 5, 5);
         if (error) begin $display("FAIL t4_multi_mn_5x5x5: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd3468) begin $display("FAIL t4_multi_mn_5x5x5: C[0][0]=%0d expected -3468", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd9657) begin $display("FAIL t4_multi_mn_5x5x5: C[0][1]=%0d expected -9657", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd2761) begin $display("FAIL t4_multi_mn_5x5x5: C[0][2]=%0d expected -2761", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd4237) begin $display("FAIL t4_multi_mn_5x5x5: C[0][3]=%0d expected 4237", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd24130) begin $display("FAIL t4_multi_mn_5x5x5: C[0][4]=%0d expected 24130", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd18906) begin $display("FAIL t4_multi_mn_5x5x5: C[1][0]=%0d expected -18906", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd27218) begin $display("FAIL t4_multi_mn_5x5x5: C[1][1]=%0d expected -27218", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd1331) begin $display("FAIL t4_multi_mn_5x5x5: C[1][2]=%0d expected 1331", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd8876) begin $display("FAIL t4_multi_mn_5x5x5: C[1][3]=%0d expected -8876", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd1450) begin $display("FAIL t4_multi_mn_5x5x5: C[1][4]=%0d expected 1450", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd7111) begin $display("FAIL t4_multi_mn_5x5x5: C[2][0]=%0d expected -7111", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd1239) begin $display("FAIL t4_multi_mn_5x5x5: C[2][1]=%0d expected -1239", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd11590) begin $display("FAIL t4_multi_mn_5x5x5: C[2][2]=%0d expected 11590", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd7679) begin $display("FAIL t4_multi_mn_5x5x5: C[2][3]=%0d expected -7679", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd11710) begin $display("FAIL t4_multi_mn_5x5x5: C[2][4]=%0d expected 11710", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd21256) begin $display("FAIL t4_multi_mn_5x5x5: C[3][0]=%0d expected 21256", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd8041) begin $display("FAIL t4_multi_mn_5x5x5: C[3][1]=%0d expected -8041", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd24362) begin $display("FAIL t4_multi_mn_5x5x5: C[3][2]=%0d expected -24362", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd4637) begin $display("FAIL t4_multi_mn_5x5x5: C[3][3]=%0d expected 4637", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd2914) begin $display("FAIL t4_multi_mn_5x5x5: C[3][4]=%0d expected -2914", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd10506) begin $display("FAIL t4_multi_mn_5x5x5: C[4][0]=%0d expected 10506", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd335) begin $display("FAIL t4_multi_mn_5x5x5: C[4][1]=%0d expected 335", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd1833) begin $display("FAIL t4_multi_mn_5x5x5: C[4][2]=%0d expected 1833", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd3849) begin $display("FAIL t4_multi_mn_5x5x5: C[4][3]=%0d expected -3849", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd9846) begin $display("FAIL t4_multi_mn_5x5x5: C[4][4]=%0d expected 9846", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd3468) begin $display("FAIL t4_multi_mn_5x5x5: C[0][0]=%0d valid=%b expected -3468", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd9657) begin $display("FAIL t4_multi_mn_5x5x5: C[0][1]=%0d valid=%b expected -9657", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd2761) begin $display("FAIL t4_multi_mn_5x5x5: C[0][2]=%0d valid=%b expected -2761", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd4237) begin $display("FAIL t4_multi_mn_5x5x5: C[0][3]=%0d valid=%b expected 4237", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd24130) begin $display("FAIL t4_multi_mn_5x5x5: C[0][4]=%0d valid=%b expected 24130", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd18906) begin $display("FAIL t4_multi_mn_5x5x5: C[1][0]=%0d valid=%b expected -18906", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd27218) begin $display("FAIL t4_multi_mn_5x5x5: C[1][1]=%0d valid=%b expected -27218", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd1331) begin $display("FAIL t4_multi_mn_5x5x5: C[1][2]=%0d valid=%b expected 1331", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd8876) begin $display("FAIL t4_multi_mn_5x5x5: C[1][3]=%0d valid=%b expected -8876", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd1450) begin $display("FAIL t4_multi_mn_5x5x5: C[1][4]=%0d valid=%b expected 1450", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd7111) begin $display("FAIL t4_multi_mn_5x5x5: C[2][0]=%0d valid=%b expected -7111", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd1239) begin $display("FAIL t4_multi_mn_5x5x5: C[2][1]=%0d valid=%b expected -1239", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd11590) begin $display("FAIL t4_multi_mn_5x5x5: C[2][2]=%0d valid=%b expected 11590", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd7679) begin $display("FAIL t4_multi_mn_5x5x5: C[2][3]=%0d valid=%b expected -7679", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd11710) begin $display("FAIL t4_multi_mn_5x5x5: C[2][4]=%0d valid=%b expected 11710", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd21256) begin $display("FAIL t4_multi_mn_5x5x5: C[3][0]=%0d valid=%b expected 21256", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd8041) begin $display("FAIL t4_multi_mn_5x5x5: C[3][1]=%0d valid=%b expected -8041", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd24362) begin $display("FAIL t4_multi_mn_5x5x5: C[3][2]=%0d valid=%b expected -24362", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd4637) begin $display("FAIL t4_multi_mn_5x5x5: C[3][3]=%0d valid=%b expected 4637", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd2914) begin $display("FAIL t4_multi_mn_5x5x5: C[3][4]=%0d valid=%b expected -2914", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd10506) begin $display("FAIL t4_multi_mn_5x5x5: C[4][0]=%0d valid=%b expected 10506", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd335) begin $display("FAIL t4_multi_mn_5x5x5: C[4][1]=%0d valid=%b expected 335", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd1833) begin $display("FAIL t4_multi_mn_5x5x5: C[4][2]=%0d valid=%b expected 1833", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd3849) begin $display("FAIL t4_multi_mn_5x5x5: C[4][3]=%0d valid=%b expected -3849", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd9846) begin $display("FAIL t4_multi_mn_5x5x5: C[4][4]=%0d valid=%b expected 9846", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // t5_multi_k_4x4x17
@@ -394,38 +409,38 @@ module tiled_gemm_tb;
         load_b(16, 3, -8'sd22);
         run_gemm(4, 4, 17);
         if (error) begin $display("FAIL t5_multi_k_4x4x17: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd4368) begin $display("FAIL t5_multi_k_4x4x17: C[0][0]=%0d expected -4368", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd14281) begin $display("FAIL t5_multi_k_4x4x17: C[0][1]=%0d expected 14281", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd21014) begin $display("FAIL t5_multi_k_4x4x17: C[0][2]=%0d expected 21014", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd10207) begin $display("FAIL t5_multi_k_4x4x17: C[0][3]=%0d expected -10207", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd20988) begin $display("FAIL t5_multi_k_4x4x17: C[1][0]=%0d expected -20988", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd19771) begin $display("FAIL t5_multi_k_4x4x17: C[1][1]=%0d expected -19771", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd12152) begin $display("FAIL t5_multi_k_4x4x17: C[1][2]=%0d expected 12152", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd22133) begin $display("FAIL t5_multi_k_4x4x17: C[1][3]=%0d expected 22133", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd22488) begin $display("FAIL t5_multi_k_4x4x17: C[2][0]=%0d expected -22488", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd19571) begin $display("FAIL t5_multi_k_4x4x17: C[2][1]=%0d expected -19571", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd55319) begin $display("FAIL t5_multi_k_4x4x17: C[2][2]=%0d expected 55319", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd2931) begin $display("FAIL t5_multi_k_4x4x17: C[2][3]=%0d expected -2931", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd8273) begin $display("FAIL t5_multi_k_4x4x17: C[3][0]=%0d expected 8273", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd30484) begin $display("FAIL t5_multi_k_4x4x17: C[3][1]=%0d expected -30484", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd8161) begin $display("FAIL t5_multi_k_4x4x17: C[3][2]=%0d expected 8161", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd927) begin $display("FAIL t5_multi_k_4x4x17: C[3][3]=%0d expected -927", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd4368) begin $display("FAIL t5_multi_k_4x4x17: C[0][0]=%0d valid=%b expected -4368", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd14281) begin $display("FAIL t5_multi_k_4x4x17: C[0][1]=%0d valid=%b expected 14281", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd21014) begin $display("FAIL t5_multi_k_4x4x17: C[0][2]=%0d valid=%b expected 21014", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd10207) begin $display("FAIL t5_multi_k_4x4x17: C[0][3]=%0d valid=%b expected -10207", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd20988) begin $display("FAIL t5_multi_k_4x4x17: C[1][0]=%0d valid=%b expected -20988", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd19771) begin $display("FAIL t5_multi_k_4x4x17: C[1][1]=%0d valid=%b expected -19771", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd12152) begin $display("FAIL t5_multi_k_4x4x17: C[1][2]=%0d valid=%b expected 12152", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd22133) begin $display("FAIL t5_multi_k_4x4x17: C[1][3]=%0d valid=%b expected 22133", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd22488) begin $display("FAIL t5_multi_k_4x4x17: C[2][0]=%0d valid=%b expected -22488", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd19571) begin $display("FAIL t5_multi_k_4x4x17: C[2][1]=%0d valid=%b expected -19571", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd55319) begin $display("FAIL t5_multi_k_4x4x17: C[2][2]=%0d valid=%b expected 55319", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd2931) begin $display("FAIL t5_multi_k_4x4x17: C[2][3]=%0d valid=%b expected -2931", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd8273) begin $display("FAIL t5_multi_k_4x4x17: C[3][0]=%0d valid=%b expected 8273", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd30484) begin $display("FAIL t5_multi_k_4x4x17: C[3][1]=%0d valid=%b expected -30484", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd8161) begin $display("FAIL t5_multi_k_4x4x17: C[3][2]=%0d valid=%b expected 8161", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd927) begin $display("FAIL t5_multi_k_4x4x17: C[3][3]=%0d valid=%b expected -927", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // t6_nonsquare_6x5x7
@@ -508,66 +523,66 @@ module tiled_gemm_tb;
         load_b(6, 4, -8'sd17);
         run_gemm(6, 5, 7);
         if (error) begin $display("FAIL t6_nonsquare_6x5x7: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd2000) begin $display("FAIL t6_nonsquare_6x5x7: C[0][0]=%0d expected 2000", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd12150) begin $display("FAIL t6_nonsquare_6x5x7: C[0][1]=%0d expected -12150", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd24883) begin $display("FAIL t6_nonsquare_6x5x7: C[0][2]=%0d expected -24883", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd8458) begin $display("FAIL t6_nonsquare_6x5x7: C[0][3]=%0d expected -8458", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd16693) begin $display("FAIL t6_nonsquare_6x5x7: C[0][4]=%0d expected -16693", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd16033) begin $display("FAIL t6_nonsquare_6x5x7: C[1][0]=%0d expected -16033", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd1175) begin $display("FAIL t6_nonsquare_6x5x7: C[1][1]=%0d expected 1175", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd6344) begin $display("FAIL t6_nonsquare_6x5x7: C[1][2]=%0d expected 6344", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd1779) begin $display("FAIL t6_nonsquare_6x5x7: C[1][3]=%0d expected -1779", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd13316) begin $display("FAIL t6_nonsquare_6x5x7: C[1][4]=%0d expected -13316", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd15217) begin $display("FAIL t6_nonsquare_6x5x7: C[2][0]=%0d expected 15217", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd11961) begin $display("FAIL t6_nonsquare_6x5x7: C[2][1]=%0d expected -11961", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd30185) begin $display("FAIL t6_nonsquare_6x5x7: C[2][2]=%0d expected -30185", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd13351) begin $display("FAIL t6_nonsquare_6x5x7: C[2][3]=%0d expected -13351", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd12622) begin $display("FAIL t6_nonsquare_6x5x7: C[2][4]=%0d expected 12622", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd22044) begin $display("FAIL t6_nonsquare_6x5x7: C[3][0]=%0d expected 22044", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd334) begin $display("FAIL t6_nonsquare_6x5x7: C[3][1]=%0d expected 334", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd8919) begin $display("FAIL t6_nonsquare_6x5x7: C[3][2]=%0d expected -8919", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd9711) begin $display("FAIL t6_nonsquare_6x5x7: C[3][3]=%0d expected -9711", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd32302) begin $display("FAIL t6_nonsquare_6x5x7: C[3][4]=%0d expected 32302", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd17027) begin $display("FAIL t6_nonsquare_6x5x7: C[4][0]=%0d expected 17027", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd2989) begin $display("FAIL t6_nonsquare_6x5x7: C[4][1]=%0d expected -2989", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd21162) begin $display("FAIL t6_nonsquare_6x5x7: C[4][2]=%0d expected -21162", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd10741) begin $display("FAIL t6_nonsquare_6x5x7: C[4][3]=%0d expected -10741", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd7283) begin $display("FAIL t6_nonsquare_6x5x7: C[4][4]=%0d expected 7283", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd6829) begin $display("FAIL t6_nonsquare_6x5x7: C[5][0]=%0d expected -6829", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd22143) begin $display("FAIL t6_nonsquare_6x5x7: C[5][1]=%0d expected -22143", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd33545) begin $display("FAIL t6_nonsquare_6x5x7: C[5][2]=%0d expected -33545", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd21284) begin $display("FAIL t6_nonsquare_6x5x7: C[5][3]=%0d expected -21284", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd4978) begin $display("FAIL t6_nonsquare_6x5x7: C[5][4]=%0d expected -4978", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd2000) begin $display("FAIL t6_nonsquare_6x5x7: C[0][0]=%0d valid=%b expected 2000", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd12150) begin $display("FAIL t6_nonsquare_6x5x7: C[0][1]=%0d valid=%b expected -12150", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd24883) begin $display("FAIL t6_nonsquare_6x5x7: C[0][2]=%0d valid=%b expected -24883", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd8458) begin $display("FAIL t6_nonsquare_6x5x7: C[0][3]=%0d valid=%b expected -8458", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd16693) begin $display("FAIL t6_nonsquare_6x5x7: C[0][4]=%0d valid=%b expected -16693", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd16033) begin $display("FAIL t6_nonsquare_6x5x7: C[1][0]=%0d valid=%b expected -16033", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd1175) begin $display("FAIL t6_nonsquare_6x5x7: C[1][1]=%0d valid=%b expected 1175", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd6344) begin $display("FAIL t6_nonsquare_6x5x7: C[1][2]=%0d valid=%b expected 6344", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd1779) begin $display("FAIL t6_nonsquare_6x5x7: C[1][3]=%0d valid=%b expected -1779", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd13316) begin $display("FAIL t6_nonsquare_6x5x7: C[1][4]=%0d valid=%b expected -13316", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd15217) begin $display("FAIL t6_nonsquare_6x5x7: C[2][0]=%0d valid=%b expected 15217", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd11961) begin $display("FAIL t6_nonsquare_6x5x7: C[2][1]=%0d valid=%b expected -11961", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd30185) begin $display("FAIL t6_nonsquare_6x5x7: C[2][2]=%0d valid=%b expected -30185", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd13351) begin $display("FAIL t6_nonsquare_6x5x7: C[2][3]=%0d valid=%b expected -13351", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd12622) begin $display("FAIL t6_nonsquare_6x5x7: C[2][4]=%0d valid=%b expected 12622", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd22044) begin $display("FAIL t6_nonsquare_6x5x7: C[3][0]=%0d valid=%b expected 22044", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd334) begin $display("FAIL t6_nonsquare_6x5x7: C[3][1]=%0d valid=%b expected 334", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd8919) begin $display("FAIL t6_nonsquare_6x5x7: C[3][2]=%0d valid=%b expected -8919", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd9711) begin $display("FAIL t6_nonsquare_6x5x7: C[3][3]=%0d valid=%b expected -9711", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd32302) begin $display("FAIL t6_nonsquare_6x5x7: C[3][4]=%0d valid=%b expected 32302", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd17027) begin $display("FAIL t6_nonsquare_6x5x7: C[4][0]=%0d valid=%b expected 17027", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd2989) begin $display("FAIL t6_nonsquare_6x5x7: C[4][1]=%0d valid=%b expected -2989", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd21162) begin $display("FAIL t6_nonsquare_6x5x7: C[4][2]=%0d valid=%b expected -21162", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd10741) begin $display("FAIL t6_nonsquare_6x5x7: C[4][3]=%0d valid=%b expected -10741", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd7283) begin $display("FAIL t6_nonsquare_6x5x7: C[4][4]=%0d valid=%b expected 7283", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd6829) begin $display("FAIL t6_nonsquare_6x5x7: C[5][0]=%0d valid=%b expected -6829", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd22143) begin $display("FAIL t6_nonsquare_6x5x7: C[5][1]=%0d valid=%b expected -22143", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd33545) begin $display("FAIL t6_nonsquare_6x5x7: C[5][2]=%0d valid=%b expected -33545", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd21284) begin $display("FAIL t6_nonsquare_6x5x7: C[5][3]=%0d valid=%b expected -21284", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd4978) begin $display("FAIL t6_nonsquare_6x5x7: C[5][4]=%0d valid=%b expected -4978", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // t7_multi_out_tiles_8x8x16
@@ -829,134 +844,134 @@ module tiled_gemm_tb;
         load_b(15, 7, 8'sd102);
         run_gemm(8, 8, 16);
         if (error) begin $display("FAIL t7_multi_out_tiles_8x8x16: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd4634) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][0]=%0d expected -4634", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd16285) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][1]=%0d expected -16285", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd3372) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][2]=%0d expected -3372", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd39593) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][3]=%0d expected 39593", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd10682) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][4]=%0d expected -10682", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=5; #1;
-        if (c_rd_data !== 32'sd14687) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][5]=%0d expected 14687", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd5155) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][6]=%0d expected 5155", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=7; #1;
-        if (c_rd_data !== -32'sd7639) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][7]=%0d expected -7639", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd29363) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][0]=%0d expected 29363", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd54715) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][1]=%0d expected 54715", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd38738) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][2]=%0d expected -38738", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd32736) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][3]=%0d expected -32736", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd13825) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][4]=%0d expected 13825", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=5; #1;
-        if (c_rd_data !== 32'sd4943) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][5]=%0d expected 4943", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd30097) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][6]=%0d expected 30097", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=7; #1;
-        if (c_rd_data !== -32'sd24413) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][7]=%0d expected -24413", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd17736) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][0]=%0d expected -17736", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd4558) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][1]=%0d expected 4558", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd6717) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][2]=%0d expected 6717", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd45916) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][3]=%0d expected -45916", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd13650) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][4]=%0d expected 13650", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd566) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][5]=%0d expected -566", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd33157) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][6]=%0d expected 33157", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=7; #1;
-        if (c_rd_data !== -32'sd24621) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][7]=%0d expected -24621", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd885) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][0]=%0d expected -885", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd12998) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][1]=%0d expected -12998", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd11222) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][2]=%0d expected 11222", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd32457) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][3]=%0d expected 32457", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd15922) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][4]=%0d expected 15922", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd9518) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][5]=%0d expected -9518", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=6; #1;
-        if (c_rd_data !== -32'sd17504) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][6]=%0d expected -17504", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=7; #1;
-        if (c_rd_data !== 32'sd25862) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][7]=%0d expected 25862", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd18950) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][0]=%0d expected 18950", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd190) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][1]=%0d expected -190", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd14124) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][2]=%0d expected 14124", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd42921) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][3]=%0d expected -42921", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd2196) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][4]=%0d expected 2196", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd8357) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][5]=%0d expected -8357", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=6; #1;
-        if (c_rd_data !== -32'sd945) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][6]=%0d expected -945", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=7; #1;
-        if (c_rd_data !== 32'sd1279) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][7]=%0d expected 1279", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd1860) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][0]=%0d expected 1860", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd47760) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][1]=%0d expected 47760", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd2668) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][2]=%0d expected -2668", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd17338) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][3]=%0d expected -17338", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd11677) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][4]=%0d expected 11677", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=5; #1;
-        if (c_rd_data !== 32'sd10107) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][5]=%0d expected 10107", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd787) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][6]=%0d expected 787", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=7; #1;
-        if (c_rd_data !== 32'sd33218) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][7]=%0d expected 33218", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd41746) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][0]=%0d expected 41746", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd7108) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][1]=%0d expected 7108", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd28886) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][2]=%0d expected -28886", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd4275) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][3]=%0d expected -4275", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd21895) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][4]=%0d expected -21895", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=5; #1;
-        if (c_rd_data !== 32'sd1122) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][5]=%0d expected 1122", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd27630) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][6]=%0d expected 27630", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=7; #1;
-        if (c_rd_data !== -32'sd33996) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][7]=%0d expected -33996", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd8395) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][0]=%0d expected -8395", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd41001) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][1]=%0d expected -41001", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd24022) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][2]=%0d expected 24022", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd12652) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][3]=%0d expected 12652", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd10894) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][4]=%0d expected -10894", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd2472) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][5]=%0d expected -2472", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=6; #1;
-        if (c_rd_data !== -32'sd17074) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][6]=%0d expected -17074", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=7; #1;
-        if (c_rd_data !== -32'sd17986) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][7]=%0d expected -17986", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd4634) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][0]=%0d valid=%b expected -4634", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd16285) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][1]=%0d valid=%b expected -16285", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd3372) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][2]=%0d valid=%b expected -3372", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd39593) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][3]=%0d valid=%b expected 39593", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd10682) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][4]=%0d valid=%b expected -10682", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 5);
+        if (!c_rd_valid || c_rd_data !== 32'sd14687) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][5]=%0d valid=%b expected 14687", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd5155) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][6]=%0d valid=%b expected 5155", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 7);
+        if (!c_rd_valid || c_rd_data !== -32'sd7639) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[0][7]=%0d valid=%b expected -7639", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd29363) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][0]=%0d valid=%b expected 29363", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd54715) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][1]=%0d valid=%b expected 54715", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd38738) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][2]=%0d valid=%b expected -38738", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd32736) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][3]=%0d valid=%b expected -32736", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd13825) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][4]=%0d valid=%b expected 13825", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 5);
+        if (!c_rd_valid || c_rd_data !== 32'sd4943) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][5]=%0d valid=%b expected 4943", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd30097) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][6]=%0d valid=%b expected 30097", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 7);
+        if (!c_rd_valid || c_rd_data !== -32'sd24413) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[1][7]=%0d valid=%b expected -24413", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd17736) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][0]=%0d valid=%b expected -17736", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd4558) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][1]=%0d valid=%b expected 4558", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd6717) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][2]=%0d valid=%b expected 6717", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd45916) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][3]=%0d valid=%b expected -45916", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd13650) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][4]=%0d valid=%b expected 13650", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd566) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][5]=%0d valid=%b expected -566", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd33157) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][6]=%0d valid=%b expected 33157", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 7);
+        if (!c_rd_valid || c_rd_data !== -32'sd24621) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[2][7]=%0d valid=%b expected -24621", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd885) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][0]=%0d valid=%b expected -885", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd12998) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][1]=%0d valid=%b expected -12998", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd11222) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][2]=%0d valid=%b expected 11222", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd32457) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][3]=%0d valid=%b expected 32457", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd15922) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][4]=%0d valid=%b expected 15922", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd9518) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][5]=%0d valid=%b expected -9518", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 6);
+        if (!c_rd_valid || c_rd_data !== -32'sd17504) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][6]=%0d valid=%b expected -17504", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 7);
+        if (!c_rd_valid || c_rd_data !== 32'sd25862) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[3][7]=%0d valid=%b expected 25862", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd18950) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][0]=%0d valid=%b expected 18950", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd190) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][1]=%0d valid=%b expected -190", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd14124) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][2]=%0d valid=%b expected 14124", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd42921) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][3]=%0d valid=%b expected -42921", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd2196) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][4]=%0d valid=%b expected 2196", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd8357) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][5]=%0d valid=%b expected -8357", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 6);
+        if (!c_rd_valid || c_rd_data !== -32'sd945) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][6]=%0d valid=%b expected -945", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 7);
+        if (!c_rd_valid || c_rd_data !== 32'sd1279) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[4][7]=%0d valid=%b expected 1279", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd1860) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][0]=%0d valid=%b expected 1860", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd47760) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][1]=%0d valid=%b expected 47760", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd2668) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][2]=%0d valid=%b expected -2668", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd17338) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][3]=%0d valid=%b expected -17338", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd11677) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][4]=%0d valid=%b expected 11677", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 5);
+        if (!c_rd_valid || c_rd_data !== 32'sd10107) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][5]=%0d valid=%b expected 10107", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd787) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][6]=%0d valid=%b expected 787", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 7);
+        if (!c_rd_valid || c_rd_data !== 32'sd33218) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[5][7]=%0d valid=%b expected 33218", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd41746) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][0]=%0d valid=%b expected 41746", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd7108) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][1]=%0d valid=%b expected 7108", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd28886) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][2]=%0d valid=%b expected -28886", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd4275) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][3]=%0d valid=%b expected -4275", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd21895) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][4]=%0d valid=%b expected -21895", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 5);
+        if (!c_rd_valid || c_rd_data !== 32'sd1122) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][5]=%0d valid=%b expected 1122", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd27630) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][6]=%0d valid=%b expected 27630", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 7);
+        if (!c_rd_valid || c_rd_data !== -32'sd33996) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[6][7]=%0d valid=%b expected -33996", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd8395) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][0]=%0d valid=%b expected -8395", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd41001) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][1]=%0d valid=%b expected -41001", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd24022) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][2]=%0d valid=%b expected 24022", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd12652) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][3]=%0d valid=%b expected 12652", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd10894) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][4]=%0d valid=%b expected -10894", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd2472) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][5]=%0d valid=%b expected -2472", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 6);
+        if (!c_rd_valid || c_rd_data !== -32'sd17074) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][6]=%0d valid=%b expected -17074", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 7);
+        if (!c_rd_valid || c_rd_data !== -32'sd17986) begin $display("FAIL t7_multi_out_tiles_8x8x16: C[7][7]=%0d valid=%b expected -17986", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // t8_multi_mnk_9x11x13
@@ -1222,204 +1237,204 @@ module tiled_gemm_tb;
         load_b(12, 10, -8'sd113);
         run_gemm(9, 11, 13);
         if (error) begin $display("FAIL t8_multi_mnk_9x11x13: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd44028) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][0]=%0d expected -44028", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd7694) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][1]=%0d expected -7694", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd582) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][2]=%0d expected 582", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd11290) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][3]=%0d expected 11290", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd1687) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][4]=%0d expected -1687", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd10730) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][5]=%0d expected -10730", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=6; #1;
-        if (c_rd_data !== -32'sd25084) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][6]=%0d expected -25084", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=7; #1;
-        if (c_rd_data !== -32'sd14930) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][7]=%0d expected -14930", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=8; #1;
-        if (c_rd_data !== -32'sd16393) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][8]=%0d expected -16393", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=9; #1;
-        if (c_rd_data !== 32'sd10797) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][9]=%0d expected 10797", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=10; #1;
-        if (c_rd_data !== -32'sd7101) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][10]=%0d expected -7101", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd35357) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][0]=%0d expected -35357", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd20884) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][1]=%0d expected -20884", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd8842) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][2]=%0d expected -8842", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd40032) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][3]=%0d expected -40032", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd244) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][4]=%0d expected 244", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd35888) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][5]=%0d expected -35888", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd15576) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][6]=%0d expected 15576", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=7; #1;
-        if (c_rd_data !== -32'sd4472) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][7]=%0d expected -4472", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=8; #1;
-        if (c_rd_data !== 32'sd8182) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][8]=%0d expected 8182", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=9; #1;
-        if (c_rd_data !== 32'sd56026) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][9]=%0d expected 56026", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=10; #1;
-        if (c_rd_data !== 32'sd23867) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][10]=%0d expected 23867", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd23546) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][0]=%0d expected 23546", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd4643) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][1]=%0d expected 4643", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd21060) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][2]=%0d expected 21060", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd28666) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][3]=%0d expected 28666", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd11603) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][4]=%0d expected -11603", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=5; #1;
-        if (c_rd_data !== 32'sd12463) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][5]=%0d expected 12463", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd8332) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][6]=%0d expected 8332", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=7; #1;
-        if (c_rd_data !== 32'sd6927) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][7]=%0d expected 6927", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=8; #1;
-        if (c_rd_data !== -32'sd11323) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][8]=%0d expected -11323", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=9; #1;
-        if (c_rd_data !== -32'sd46835) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][9]=%0d expected -46835", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=10; #1;
-        if (c_rd_data !== -32'sd823) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][10]=%0d expected -823", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd4165) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][0]=%0d expected 4165", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd13849) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][1]=%0d expected -13849", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd3480) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][2]=%0d expected -3480", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd4067) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][3]=%0d expected -4067", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd40743) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][4]=%0d expected -40743", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd48383) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][5]=%0d expected -48383", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd47912) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][6]=%0d expected 47912", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=7; #1;
-        if (c_rd_data !== 32'sd24554) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][7]=%0d expected 24554", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=8; #1;
-        if (c_rd_data !== 32'sd18656) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][8]=%0d expected 18656", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=9; #1;
-        if (c_rd_data !== 32'sd16075) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][9]=%0d expected 16075", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=10; #1;
-        if (c_rd_data !== 32'sd32176) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][10]=%0d expected 32176", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd3092) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][0]=%0d expected 3092", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd6430) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][1]=%0d expected 6430", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd11547) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][2]=%0d expected -11547", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd1283) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][3]=%0d expected -1283", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd9939) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][4]=%0d expected -9939", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=5; #1;
-        if (c_rd_data !== 32'sd615) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][5]=%0d expected 615", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=6; #1;
-        if (c_rd_data !== -32'sd34615) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][6]=%0d expected -34615", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=7; #1;
-        if (c_rd_data !== -32'sd18066) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][7]=%0d expected -18066", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=8; #1;
-        if (c_rd_data !== 32'sd42950) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][8]=%0d expected 42950", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=9; #1;
-        if (c_rd_data !== 32'sd13853) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][9]=%0d expected 13853", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=10; #1;
-        if (c_rd_data !== 32'sd37358) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][10]=%0d expected 37358", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd9702) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][0]=%0d expected 9702", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd8257) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][1]=%0d expected 8257", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd7312) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][2]=%0d expected -7312", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd12292) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][3]=%0d expected 12292", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd7317) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][4]=%0d expected 7317", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd7071) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][5]=%0d expected -7071", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=6; #1;
-        if (c_rd_data !== -32'sd8820) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][6]=%0d expected -8820", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=7; #1;
-        if (c_rd_data !== 32'sd1556) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][7]=%0d expected 1556", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=8; #1;
-        if (c_rd_data !== -32'sd11615) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][8]=%0d expected -11615", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=9; #1;
-        if (c_rd_data !== -32'sd6588) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][9]=%0d expected -6588", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=10; #1;
-        if (c_rd_data !== 32'sd5132) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][10]=%0d expected 5132", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd20249) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][0]=%0d expected 20249", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd28112) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][1]=%0d expected -28112", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd26) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][2]=%0d expected -26", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd19221) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][3]=%0d expected -19221", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd22975) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][4]=%0d expected 22975", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=5; #1;
-        if (c_rd_data !== 32'sd1479) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][5]=%0d expected 1479", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd38816) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][6]=%0d expected 38816", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=7; #1;
-        if (c_rd_data !== 32'sd6742) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][7]=%0d expected 6742", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=8; #1;
-        if (c_rd_data !== -32'sd8430) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][8]=%0d expected -8430", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=9; #1;
-        if (c_rd_data !== -32'sd5927) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][9]=%0d expected -5927", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=10; #1;
-        if (c_rd_data !== 32'sd11762) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][10]=%0d expected 11762", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd29486) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][0]=%0d expected 29486", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd688) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][1]=%0d expected -688", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd4443) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][2]=%0d expected 4443", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd29491) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][3]=%0d expected 29491", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd14779) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][4]=%0d expected 14779", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=5; #1;
-        if (c_rd_data !== 32'sd1911) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][5]=%0d expected 1911", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=6; #1;
-        if (c_rd_data !== -32'sd11949) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][6]=%0d expected -11949", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=7; #1;
-        if (c_rd_data !== -32'sd22928) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][7]=%0d expected -22928", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=8; #1;
-        if (c_rd_data !== 32'sd12784) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][8]=%0d expected 12784", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=9; #1;
-        if (c_rd_data !== -32'sd39049) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][9]=%0d expected -39049", c_rd_data); errors=errors+1; end
-        c_rd_row=7; c_rd_col=10; #1;
-        if (c_rd_data !== 32'sd24661) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][10]=%0d expected 24661", c_rd_data); errors=errors+1; end
-        c_rd_row=8; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd3288) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][0]=%0d expected -3288", c_rd_data); errors=errors+1; end
-        c_rd_row=8; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd25586) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][1]=%0d expected 25586", c_rd_data); errors=errors+1; end
-        c_rd_row=8; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd5782) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][2]=%0d expected 5782", c_rd_data); errors=errors+1; end
-        c_rd_row=8; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd39203) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][3]=%0d expected 39203", c_rd_data); errors=errors+1; end
-        c_rd_row=8; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd7363) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][4]=%0d expected -7363", c_rd_data); errors=errors+1; end
-        c_rd_row=8; c_rd_col=5; #1;
-        if (c_rd_data !== 32'sd5463) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][5]=%0d expected 5463", c_rd_data); errors=errors+1; end
-        c_rd_row=8; c_rd_col=6; #1;
-        if (c_rd_data !== -32'sd23048) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][6]=%0d expected -23048", c_rd_data); errors=errors+1; end
-        c_rd_row=8; c_rd_col=7; #1;
-        if (c_rd_data !== 32'sd950) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][7]=%0d expected 950", c_rd_data); errors=errors+1; end
-        c_rd_row=8; c_rd_col=8; #1;
-        if (c_rd_data !== -32'sd16831) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][8]=%0d expected -16831", c_rd_data); errors=errors+1; end
-        c_rd_row=8; c_rd_col=9; #1;
-        if (c_rd_data !== -32'sd24358) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][9]=%0d expected -24358", c_rd_data); errors=errors+1; end
-        c_rd_row=8; c_rd_col=10; #1;
-        if (c_rd_data !== -32'sd29170) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][10]=%0d expected -29170", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd44028) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][0]=%0d valid=%b expected -44028", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd7694) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][1]=%0d valid=%b expected -7694", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd582) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][2]=%0d valid=%b expected 582", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd11290) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][3]=%0d valid=%b expected 11290", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd1687) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][4]=%0d valid=%b expected -1687", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd10730) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][5]=%0d valid=%b expected -10730", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 6);
+        if (!c_rd_valid || c_rd_data !== -32'sd25084) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][6]=%0d valid=%b expected -25084", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 7);
+        if (!c_rd_valid || c_rd_data !== -32'sd14930) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][7]=%0d valid=%b expected -14930", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 8);
+        if (!c_rd_valid || c_rd_data !== -32'sd16393) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][8]=%0d valid=%b expected -16393", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 9);
+        if (!c_rd_valid || c_rd_data !== 32'sd10797) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][9]=%0d valid=%b expected 10797", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 10);
+        if (!c_rd_valid || c_rd_data !== -32'sd7101) begin $display("FAIL t8_multi_mnk_9x11x13: C[0][10]=%0d valid=%b expected -7101", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd35357) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][0]=%0d valid=%b expected -35357", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd20884) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][1]=%0d valid=%b expected -20884", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd8842) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][2]=%0d valid=%b expected -8842", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd40032) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][3]=%0d valid=%b expected -40032", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd244) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][4]=%0d valid=%b expected 244", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd35888) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][5]=%0d valid=%b expected -35888", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd15576) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][6]=%0d valid=%b expected 15576", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 7);
+        if (!c_rd_valid || c_rd_data !== -32'sd4472) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][7]=%0d valid=%b expected -4472", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 8);
+        if (!c_rd_valid || c_rd_data !== 32'sd8182) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][8]=%0d valid=%b expected 8182", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 9);
+        if (!c_rd_valid || c_rd_data !== 32'sd56026) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][9]=%0d valid=%b expected 56026", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 10);
+        if (!c_rd_valid || c_rd_data !== 32'sd23867) begin $display("FAIL t8_multi_mnk_9x11x13: C[1][10]=%0d valid=%b expected 23867", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd23546) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][0]=%0d valid=%b expected 23546", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd4643) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][1]=%0d valid=%b expected 4643", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd21060) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][2]=%0d valid=%b expected 21060", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd28666) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][3]=%0d valid=%b expected 28666", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd11603) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][4]=%0d valid=%b expected -11603", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 5);
+        if (!c_rd_valid || c_rd_data !== 32'sd12463) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][5]=%0d valid=%b expected 12463", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd8332) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][6]=%0d valid=%b expected 8332", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 7);
+        if (!c_rd_valid || c_rd_data !== 32'sd6927) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][7]=%0d valid=%b expected 6927", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 8);
+        if (!c_rd_valid || c_rd_data !== -32'sd11323) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][8]=%0d valid=%b expected -11323", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 9);
+        if (!c_rd_valid || c_rd_data !== -32'sd46835) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][9]=%0d valid=%b expected -46835", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 10);
+        if (!c_rd_valid || c_rd_data !== -32'sd823) begin $display("FAIL t8_multi_mnk_9x11x13: C[2][10]=%0d valid=%b expected -823", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd4165) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][0]=%0d valid=%b expected 4165", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd13849) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][1]=%0d valid=%b expected -13849", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd3480) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][2]=%0d valid=%b expected -3480", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd4067) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][3]=%0d valid=%b expected -4067", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd40743) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][4]=%0d valid=%b expected -40743", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd48383) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][5]=%0d valid=%b expected -48383", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd47912) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][6]=%0d valid=%b expected 47912", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 7);
+        if (!c_rd_valid || c_rd_data !== 32'sd24554) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][7]=%0d valid=%b expected 24554", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 8);
+        if (!c_rd_valid || c_rd_data !== 32'sd18656) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][8]=%0d valid=%b expected 18656", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 9);
+        if (!c_rd_valid || c_rd_data !== 32'sd16075) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][9]=%0d valid=%b expected 16075", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 10);
+        if (!c_rd_valid || c_rd_data !== 32'sd32176) begin $display("FAIL t8_multi_mnk_9x11x13: C[3][10]=%0d valid=%b expected 32176", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd3092) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][0]=%0d valid=%b expected 3092", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd6430) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][1]=%0d valid=%b expected 6430", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd11547) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][2]=%0d valid=%b expected -11547", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd1283) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][3]=%0d valid=%b expected -1283", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd9939) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][4]=%0d valid=%b expected -9939", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 5);
+        if (!c_rd_valid || c_rd_data !== 32'sd615) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][5]=%0d valid=%b expected 615", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 6);
+        if (!c_rd_valid || c_rd_data !== -32'sd34615) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][6]=%0d valid=%b expected -34615", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 7);
+        if (!c_rd_valid || c_rd_data !== -32'sd18066) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][7]=%0d valid=%b expected -18066", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 8);
+        if (!c_rd_valid || c_rd_data !== 32'sd42950) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][8]=%0d valid=%b expected 42950", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 9);
+        if (!c_rd_valid || c_rd_data !== 32'sd13853) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][9]=%0d valid=%b expected 13853", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 10);
+        if (!c_rd_valid || c_rd_data !== 32'sd37358) begin $display("FAIL t8_multi_mnk_9x11x13: C[4][10]=%0d valid=%b expected 37358", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd9702) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][0]=%0d valid=%b expected 9702", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd8257) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][1]=%0d valid=%b expected 8257", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd7312) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][2]=%0d valid=%b expected -7312", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd12292) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][3]=%0d valid=%b expected 12292", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd7317) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][4]=%0d valid=%b expected 7317", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd7071) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][5]=%0d valid=%b expected -7071", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 6);
+        if (!c_rd_valid || c_rd_data !== -32'sd8820) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][6]=%0d valid=%b expected -8820", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 7);
+        if (!c_rd_valid || c_rd_data !== 32'sd1556) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][7]=%0d valid=%b expected 1556", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 8);
+        if (!c_rd_valid || c_rd_data !== -32'sd11615) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][8]=%0d valid=%b expected -11615", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 9);
+        if (!c_rd_valid || c_rd_data !== -32'sd6588) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][9]=%0d valid=%b expected -6588", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 10);
+        if (!c_rd_valid || c_rd_data !== 32'sd5132) begin $display("FAIL t8_multi_mnk_9x11x13: C[5][10]=%0d valid=%b expected 5132", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd20249) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][0]=%0d valid=%b expected 20249", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd28112) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][1]=%0d valid=%b expected -28112", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd26) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][2]=%0d valid=%b expected -26", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd19221) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][3]=%0d valid=%b expected -19221", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd22975) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][4]=%0d valid=%b expected 22975", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 5);
+        if (!c_rd_valid || c_rd_data !== 32'sd1479) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][5]=%0d valid=%b expected 1479", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd38816) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][6]=%0d valid=%b expected 38816", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 7);
+        if (!c_rd_valid || c_rd_data !== 32'sd6742) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][7]=%0d valid=%b expected 6742", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 8);
+        if (!c_rd_valid || c_rd_data !== -32'sd8430) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][8]=%0d valid=%b expected -8430", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 9);
+        if (!c_rd_valid || c_rd_data !== -32'sd5927) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][9]=%0d valid=%b expected -5927", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 10);
+        if (!c_rd_valid || c_rd_data !== 32'sd11762) begin $display("FAIL t8_multi_mnk_9x11x13: C[6][10]=%0d valid=%b expected 11762", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd29486) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][0]=%0d valid=%b expected 29486", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd688) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][1]=%0d valid=%b expected -688", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd4443) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][2]=%0d valid=%b expected 4443", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd29491) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][3]=%0d valid=%b expected 29491", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd14779) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][4]=%0d valid=%b expected 14779", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 5);
+        if (!c_rd_valid || c_rd_data !== 32'sd1911) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][5]=%0d valid=%b expected 1911", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 6);
+        if (!c_rd_valid || c_rd_data !== -32'sd11949) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][6]=%0d valid=%b expected -11949", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 7);
+        if (!c_rd_valid || c_rd_data !== -32'sd22928) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][7]=%0d valid=%b expected -22928", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 8);
+        if (!c_rd_valid || c_rd_data !== 32'sd12784) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][8]=%0d valid=%b expected 12784", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 9);
+        if (!c_rd_valid || c_rd_data !== -32'sd39049) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][9]=%0d valid=%b expected -39049", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(7, 10);
+        if (!c_rd_valid || c_rd_data !== 32'sd24661) begin $display("FAIL t8_multi_mnk_9x11x13: C[7][10]=%0d valid=%b expected 24661", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(8, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd3288) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][0]=%0d valid=%b expected -3288", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(8, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd25586) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][1]=%0d valid=%b expected 25586", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(8, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd5782) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][2]=%0d valid=%b expected 5782", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(8, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd39203) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][3]=%0d valid=%b expected 39203", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(8, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd7363) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][4]=%0d valid=%b expected -7363", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(8, 5);
+        if (!c_rd_valid || c_rd_data !== 32'sd5463) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][5]=%0d valid=%b expected 5463", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(8, 6);
+        if (!c_rd_valid || c_rd_data !== -32'sd23048) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][6]=%0d valid=%b expected -23048", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(8, 7);
+        if (!c_rd_valid || c_rd_data !== 32'sd950) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][7]=%0d valid=%b expected 950", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(8, 8);
+        if (!c_rd_valid || c_rd_data !== -32'sd16831) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][8]=%0d valid=%b expected -16831", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(8, 9);
+        if (!c_rd_valid || c_rd_data !== -32'sd24358) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][9]=%0d valid=%b expected -24358", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(8, 10);
+        if (!c_rd_valid || c_rd_data !== -32'sd29170) begin $display("FAIL t8_multi_mnk_9x11x13: C[8][10]=%0d valid=%b expected -29170", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // t9_rect_multi_k_3x7x19
@@ -1615,48 +1630,48 @@ module tiled_gemm_tb;
         load_b(18, 6, -8'sd58);
         run_gemm(3, 7, 19);
         if (error) begin $display("FAIL t9_rect_multi_k_3x7x19: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd3117) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][0]=%0d expected -3117", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd39687) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][1]=%0d expected 39687", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd14980) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][2]=%0d expected 14980", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd8788) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][3]=%0d expected 8788", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd36035) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][4]=%0d expected -36035", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd39964) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][5]=%0d expected -39964", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd16581) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][6]=%0d expected 16581", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd13290) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][0]=%0d expected -13290", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd9010) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][1]=%0d expected -9010", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd31019) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][2]=%0d expected -31019", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd8601) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][3]=%0d expected -8601", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd17565) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][4]=%0d expected 17565", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd10838) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][5]=%0d expected -10838", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd41078) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][6]=%0d expected 41078", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd27556) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][0]=%0d expected 27556", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd20093) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][1]=%0d expected -20093", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd28920) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][2]=%0d expected -28920", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd23099) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][3]=%0d expected 23099", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd4041) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][4]=%0d expected -4041", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd17673) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][5]=%0d expected -17673", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=6; #1;
-        if (c_rd_data !== 32'sd2986) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][6]=%0d expected 2986", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd3117) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][0]=%0d valid=%b expected -3117", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd39687) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][1]=%0d valid=%b expected 39687", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd14980) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][2]=%0d valid=%b expected 14980", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd8788) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][3]=%0d valid=%b expected 8788", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd36035) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][4]=%0d valid=%b expected -36035", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd39964) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][5]=%0d valid=%b expected -39964", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd16581) begin $display("FAIL t9_rect_multi_k_3x7x19: C[0][6]=%0d valid=%b expected 16581", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd13290) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][0]=%0d valid=%b expected -13290", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd9010) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][1]=%0d valid=%b expected -9010", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd31019) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][2]=%0d valid=%b expected -31019", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd8601) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][3]=%0d valid=%b expected -8601", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd17565) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][4]=%0d valid=%b expected 17565", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd10838) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][5]=%0d valid=%b expected -10838", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd41078) begin $display("FAIL t9_rect_multi_k_3x7x19: C[1][6]=%0d valid=%b expected 41078", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd27556) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][0]=%0d valid=%b expected 27556", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd20093) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][1]=%0d valid=%b expected -20093", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd28920) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][2]=%0d valid=%b expected -28920", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd23099) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][3]=%0d valid=%b expected 23099", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd4041) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][4]=%0d valid=%b expected -4041", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd17673) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][5]=%0d valid=%b expected -17673", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 6);
+        if (!c_rd_valid || c_rd_data !== 32'sd2986) begin $display("FAIL t9_rect_multi_k_3x7x19: C[2][6]=%0d valid=%b expected 2986", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // t10_min_k_5x3x1
@@ -1670,36 +1685,36 @@ module tiled_gemm_tb;
         load_b(0, 2, 8'sd72);
         run_gemm(5, 3, 1);
         if (error) begin $display("FAIL t10_min_k_5x3x1: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd188) begin $display("FAIL t10_min_k_5x3x1: C[0][0]=%0d expected -188", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd6862) begin $display("FAIL t10_min_k_5x3x1: C[0][1]=%0d expected 6862", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd6768) begin $display("FAIL t10_min_k_5x3x1: C[0][2]=%0d expected 6768", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd0) begin $display("FAIL t10_min_k_5x3x1: C[1][0]=%0d expected 0", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd0) begin $display("FAIL t10_min_k_5x3x1: C[1][1]=%0d expected 0", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd0) begin $display("FAIL t10_min_k_5x3x1: C[1][2]=%0d expected 0", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd210) begin $display("FAIL t10_min_k_5x3x1: C[2][0]=%0d expected -210", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd7665) begin $display("FAIL t10_min_k_5x3x1: C[2][1]=%0d expected 7665", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd7560) begin $display("FAIL t10_min_k_5x3x1: C[2][2]=%0d expected 7560", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd22) begin $display("FAIL t10_min_k_5x3x1: C[3][0]=%0d expected -22", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd803) begin $display("FAIL t10_min_k_5x3x1: C[3][1]=%0d expected 803", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd792) begin $display("FAIL t10_min_k_5x3x1: C[3][2]=%0d expected 792", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd190) begin $display("FAIL t10_min_k_5x3x1: C[4][0]=%0d expected -190", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd6935) begin $display("FAIL t10_min_k_5x3x1: C[4][1]=%0d expected 6935", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd6840) begin $display("FAIL t10_min_k_5x3x1: C[4][2]=%0d expected 6840", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd188) begin $display("FAIL t10_min_k_5x3x1: C[0][0]=%0d valid=%b expected -188", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd6862) begin $display("FAIL t10_min_k_5x3x1: C[0][1]=%0d valid=%b expected 6862", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd6768) begin $display("FAIL t10_min_k_5x3x1: C[0][2]=%0d valid=%b expected 6768", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd0) begin $display("FAIL t10_min_k_5x3x1: C[1][0]=%0d valid=%b expected 0", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd0) begin $display("FAIL t10_min_k_5x3x1: C[1][1]=%0d valid=%b expected 0", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd0) begin $display("FAIL t10_min_k_5x3x1: C[1][2]=%0d valid=%b expected 0", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd210) begin $display("FAIL t10_min_k_5x3x1: C[2][0]=%0d valid=%b expected -210", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd7665) begin $display("FAIL t10_min_k_5x3x1: C[2][1]=%0d valid=%b expected 7665", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd7560) begin $display("FAIL t10_min_k_5x3x1: C[2][2]=%0d valid=%b expected 7560", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd22) begin $display("FAIL t10_min_k_5x3x1: C[3][0]=%0d valid=%b expected -22", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd803) begin $display("FAIL t10_min_k_5x3x1: C[3][1]=%0d valid=%b expected 803", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd792) begin $display("FAIL t10_min_k_5x3x1: C[3][2]=%0d valid=%b expected 792", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd190) begin $display("FAIL t10_min_k_5x3x1: C[4][0]=%0d valid=%b expected -190", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd6935) begin $display("FAIL t10_min_k_5x3x1: C[4][1]=%0d valid=%b expected 6935", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd6840) begin $display("FAIL t10_min_k_5x3x1: C[4][2]=%0d valid=%b expected 6840", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // positive_only_4x4x4
@@ -1737,38 +1752,38 @@ module tiled_gemm_tb;
         load_b(3, 3, 8'sd7);
         run_gemm(4, 4, 4);
         if (error) begin $display("FAIL positive_only_4x4x4: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd30) begin $display("FAIL positive_only_4x4x4: C[0][0]=%0d expected 30", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd40) begin $display("FAIL positive_only_4x4x4: C[0][1]=%0d expected 40", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd50) begin $display("FAIL positive_only_4x4x4: C[0][2]=%0d expected 50", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd60) begin $display("FAIL positive_only_4x4x4: C[0][3]=%0d expected 60", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd40) begin $display("FAIL positive_only_4x4x4: C[1][0]=%0d expected 40", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd54) begin $display("FAIL positive_only_4x4x4: C[1][1]=%0d expected 54", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd68) begin $display("FAIL positive_only_4x4x4: C[1][2]=%0d expected 68", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd82) begin $display("FAIL positive_only_4x4x4: C[1][3]=%0d expected 82", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd50) begin $display("FAIL positive_only_4x4x4: C[2][0]=%0d expected 50", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd68) begin $display("FAIL positive_only_4x4x4: C[2][1]=%0d expected 68", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd86) begin $display("FAIL positive_only_4x4x4: C[2][2]=%0d expected 86", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd104) begin $display("FAIL positive_only_4x4x4: C[2][3]=%0d expected 104", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd60) begin $display("FAIL positive_only_4x4x4: C[3][0]=%0d expected 60", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd82) begin $display("FAIL positive_only_4x4x4: C[3][1]=%0d expected 82", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd104) begin $display("FAIL positive_only_4x4x4: C[3][2]=%0d expected 104", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd126) begin $display("FAIL positive_only_4x4x4: C[3][3]=%0d expected 126", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd30) begin $display("FAIL positive_only_4x4x4: C[0][0]=%0d valid=%b expected 30", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd40) begin $display("FAIL positive_only_4x4x4: C[0][1]=%0d valid=%b expected 40", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd50) begin $display("FAIL positive_only_4x4x4: C[0][2]=%0d valid=%b expected 50", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd60) begin $display("FAIL positive_only_4x4x4: C[0][3]=%0d valid=%b expected 60", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd40) begin $display("FAIL positive_only_4x4x4: C[1][0]=%0d valid=%b expected 40", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd54) begin $display("FAIL positive_only_4x4x4: C[1][1]=%0d valid=%b expected 54", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd68) begin $display("FAIL positive_only_4x4x4: C[1][2]=%0d valid=%b expected 68", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd82) begin $display("FAIL positive_only_4x4x4: C[1][3]=%0d valid=%b expected 82", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd50) begin $display("FAIL positive_only_4x4x4: C[2][0]=%0d valid=%b expected 50", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd68) begin $display("FAIL positive_only_4x4x4: C[2][1]=%0d valid=%b expected 68", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd86) begin $display("FAIL positive_only_4x4x4: C[2][2]=%0d valid=%b expected 86", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd104) begin $display("FAIL positive_only_4x4x4: C[2][3]=%0d valid=%b expected 104", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd60) begin $display("FAIL positive_only_4x4x4: C[3][0]=%0d valid=%b expected 60", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd82) begin $display("FAIL positive_only_4x4x4: C[3][1]=%0d valid=%b expected 82", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd104) begin $display("FAIL positive_only_4x4x4: C[3][2]=%0d valid=%b expected 104", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd126) begin $display("FAIL positive_only_4x4x4: C[3][3]=%0d valid=%b expected 126", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // negative_only_4x4x4
@@ -1806,38 +1821,38 @@ module tiled_gemm_tb;
         load_b(3, 3, -8'sd7);
         run_gemm(4, 4, 4);
         if (error) begin $display("FAIL negative_only_4x4x4: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd30) begin $display("FAIL negative_only_4x4x4: C[0][0]=%0d expected 30", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd40) begin $display("FAIL negative_only_4x4x4: C[0][1]=%0d expected 40", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd50) begin $display("FAIL negative_only_4x4x4: C[0][2]=%0d expected 50", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd60) begin $display("FAIL negative_only_4x4x4: C[0][3]=%0d expected 60", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd40) begin $display("FAIL negative_only_4x4x4: C[1][0]=%0d expected 40", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd54) begin $display("FAIL negative_only_4x4x4: C[1][1]=%0d expected 54", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd68) begin $display("FAIL negative_only_4x4x4: C[1][2]=%0d expected 68", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd82) begin $display("FAIL negative_only_4x4x4: C[1][3]=%0d expected 82", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd50) begin $display("FAIL negative_only_4x4x4: C[2][0]=%0d expected 50", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd68) begin $display("FAIL negative_only_4x4x4: C[2][1]=%0d expected 68", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd86) begin $display("FAIL negative_only_4x4x4: C[2][2]=%0d expected 86", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd104) begin $display("FAIL negative_only_4x4x4: C[2][3]=%0d expected 104", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd60) begin $display("FAIL negative_only_4x4x4: C[3][0]=%0d expected 60", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd82) begin $display("FAIL negative_only_4x4x4: C[3][1]=%0d expected 82", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd104) begin $display("FAIL negative_only_4x4x4: C[3][2]=%0d expected 104", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd126) begin $display("FAIL negative_only_4x4x4: C[3][3]=%0d expected 126", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd30) begin $display("FAIL negative_only_4x4x4: C[0][0]=%0d valid=%b expected 30", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd40) begin $display("FAIL negative_only_4x4x4: C[0][1]=%0d valid=%b expected 40", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd50) begin $display("FAIL negative_only_4x4x4: C[0][2]=%0d valid=%b expected 50", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd60) begin $display("FAIL negative_only_4x4x4: C[0][3]=%0d valid=%b expected 60", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd40) begin $display("FAIL negative_only_4x4x4: C[1][0]=%0d valid=%b expected 40", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd54) begin $display("FAIL negative_only_4x4x4: C[1][1]=%0d valid=%b expected 54", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd68) begin $display("FAIL negative_only_4x4x4: C[1][2]=%0d valid=%b expected 68", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd82) begin $display("FAIL negative_only_4x4x4: C[1][3]=%0d valid=%b expected 82", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd50) begin $display("FAIL negative_only_4x4x4: C[2][0]=%0d valid=%b expected 50", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd68) begin $display("FAIL negative_only_4x4x4: C[2][1]=%0d valid=%b expected 68", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd86) begin $display("FAIL negative_only_4x4x4: C[2][2]=%0d valid=%b expected 86", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd104) begin $display("FAIL negative_only_4x4x4: C[2][3]=%0d valid=%b expected 104", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd60) begin $display("FAIL negative_only_4x4x4: C[3][0]=%0d valid=%b expected 60", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd82) begin $display("FAIL negative_only_4x4x4: C[3][1]=%0d valid=%b expected 82", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd104) begin $display("FAIL negative_only_4x4x4: C[3][2]=%0d valid=%b expected 104", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd126) begin $display("FAIL negative_only_4x4x4: C[3][3]=%0d valid=%b expected 126", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // mixed_sign_4x4x4
@@ -1875,38 +1890,38 @@ module tiled_gemm_tb;
         load_b(3, 3, -8'sd7);
         run_gemm(4, 4, 4);
         if (error) begin $display("FAIL mixed_sign_4x4x4: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd30) begin $display("FAIL mixed_sign_4x4x4: C[0][0]=%0d expected -30", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd40) begin $display("FAIL mixed_sign_4x4x4: C[0][1]=%0d expected 40", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd50) begin $display("FAIL mixed_sign_4x4x4: C[0][2]=%0d expected -50", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd60) begin $display("FAIL mixed_sign_4x4x4: C[0][3]=%0d expected 60", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd40) begin $display("FAIL mixed_sign_4x4x4: C[1][0]=%0d expected 40", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd54) begin $display("FAIL mixed_sign_4x4x4: C[1][1]=%0d expected -54", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd68) begin $display("FAIL mixed_sign_4x4x4: C[1][2]=%0d expected 68", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd82) begin $display("FAIL mixed_sign_4x4x4: C[1][3]=%0d expected -82", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd50) begin $display("FAIL mixed_sign_4x4x4: C[2][0]=%0d expected -50", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd68) begin $display("FAIL mixed_sign_4x4x4: C[2][1]=%0d expected 68", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd86) begin $display("FAIL mixed_sign_4x4x4: C[2][2]=%0d expected -86", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd104) begin $display("FAIL mixed_sign_4x4x4: C[2][3]=%0d expected 104", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd60) begin $display("FAIL mixed_sign_4x4x4: C[3][0]=%0d expected 60", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd82) begin $display("FAIL mixed_sign_4x4x4: C[3][1]=%0d expected -82", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd104) begin $display("FAIL mixed_sign_4x4x4: C[3][2]=%0d expected 104", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd126) begin $display("FAIL mixed_sign_4x4x4: C[3][3]=%0d expected -126", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd30) begin $display("FAIL mixed_sign_4x4x4: C[0][0]=%0d valid=%b expected -30", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd40) begin $display("FAIL mixed_sign_4x4x4: C[0][1]=%0d valid=%b expected 40", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd50) begin $display("FAIL mixed_sign_4x4x4: C[0][2]=%0d valid=%b expected -50", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd60) begin $display("FAIL mixed_sign_4x4x4: C[0][3]=%0d valid=%b expected 60", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd40) begin $display("FAIL mixed_sign_4x4x4: C[1][0]=%0d valid=%b expected 40", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd54) begin $display("FAIL mixed_sign_4x4x4: C[1][1]=%0d valid=%b expected -54", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd68) begin $display("FAIL mixed_sign_4x4x4: C[1][2]=%0d valid=%b expected 68", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd82) begin $display("FAIL mixed_sign_4x4x4: C[1][3]=%0d valid=%b expected -82", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd50) begin $display("FAIL mixed_sign_4x4x4: C[2][0]=%0d valid=%b expected -50", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd68) begin $display("FAIL mixed_sign_4x4x4: C[2][1]=%0d valid=%b expected 68", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd86) begin $display("FAIL mixed_sign_4x4x4: C[2][2]=%0d valid=%b expected -86", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd104) begin $display("FAIL mixed_sign_4x4x4: C[2][3]=%0d valid=%b expected 104", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd60) begin $display("FAIL mixed_sign_4x4x4: C[3][0]=%0d valid=%b expected 60", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd82) begin $display("FAIL mixed_sign_4x4x4: C[3][1]=%0d valid=%b expected -82", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd104) begin $display("FAIL mixed_sign_4x4x4: C[3][2]=%0d valid=%b expected 104", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd126) begin $display("FAIL mixed_sign_4x4x4: C[3][3]=%0d valid=%b expected -126", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // extreme_int8_3x3x3
@@ -1930,24 +1945,24 @@ module tiled_gemm_tb;
         load_b(2, 2, -8'sd128);
         run_gemm(3, 3, 3);
         if (error) begin $display("FAIL extreme_int8_3x3x3: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd48897) begin $display("FAIL extreme_int8_3x3x3: C[0][0]=%0d expected 48897", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd48768) begin $display("FAIL extreme_int8_3x3x3: C[0][1]=%0d expected -48768", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd48897) begin $display("FAIL extreme_int8_3x3x3: C[0][2]=%0d expected 48897", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd48768) begin $display("FAIL extreme_int8_3x3x3: C[1][0]=%0d expected -48768", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd48642) begin $display("FAIL extreme_int8_3x3x3: C[1][1]=%0d expected 48642", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd48768) begin $display("FAIL extreme_int8_3x3x3: C[1][2]=%0d expected -48768", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd48897) begin $display("FAIL extreme_int8_3x3x3: C[2][0]=%0d expected 48897", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd48768) begin $display("FAIL extreme_int8_3x3x3: C[2][1]=%0d expected -48768", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd48897) begin $display("FAIL extreme_int8_3x3x3: C[2][2]=%0d expected 48897", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd48897) begin $display("FAIL extreme_int8_3x3x3: C[0][0]=%0d valid=%b expected 48897", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd48768) begin $display("FAIL extreme_int8_3x3x3: C[0][1]=%0d valid=%b expected -48768", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd48897) begin $display("FAIL extreme_int8_3x3x3: C[0][2]=%0d valid=%b expected 48897", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd48768) begin $display("FAIL extreme_int8_3x3x3: C[1][0]=%0d valid=%b expected -48768", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd48642) begin $display("FAIL extreme_int8_3x3x3: C[1][1]=%0d valid=%b expected 48642", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd48768) begin $display("FAIL extreme_int8_3x3x3: C[1][2]=%0d valid=%b expected -48768", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd48897) begin $display("FAIL extreme_int8_3x3x3: C[2][0]=%0d valid=%b expected 48897", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd48768) begin $display("FAIL extreme_int8_3x3x3: C[2][1]=%0d valid=%b expected -48768", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd48897) begin $display("FAIL extreme_int8_3x3x3: C[2][2]=%0d valid=%b expected 48897", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // random_7x6x9
@@ -2070,90 +2085,90 @@ module tiled_gemm_tb;
         load_b(8, 5, -8'sd111);
         run_gemm(7, 6, 9);
         if (error) begin $display("FAIL random_7x6x9: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd33710) begin $display("FAIL random_7x6x9: C[0][0]=%0d expected 33710", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd38638) begin $display("FAIL random_7x6x9: C[0][1]=%0d expected -38638", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd33844) begin $display("FAIL random_7x6x9: C[0][2]=%0d expected -33844", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd41241) begin $display("FAIL random_7x6x9: C[0][3]=%0d expected -41241", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd34750) begin $display("FAIL random_7x6x9: C[0][4]=%0d expected 34750", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=5; #1;
-        if (c_rd_data !== 32'sd9464) begin $display("FAIL random_7x6x9: C[0][5]=%0d expected 9464", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd3320) begin $display("FAIL random_7x6x9: C[1][0]=%0d expected 3320", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd2427) begin $display("FAIL random_7x6x9: C[1][1]=%0d expected 2427", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd918) begin $display("FAIL random_7x6x9: C[1][2]=%0d expected -918", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd8051) begin $display("FAIL random_7x6x9: C[1][3]=%0d expected -8051", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd14648) begin $display("FAIL random_7x6x9: C[1][4]=%0d expected 14648", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd3747) begin $display("FAIL random_7x6x9: C[1][5]=%0d expected -3747", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd2954) begin $display("FAIL random_7x6x9: C[2][0]=%0d expected 2954", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd19496) begin $display("FAIL random_7x6x9: C[2][1]=%0d expected 19496", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd3887) begin $display("FAIL random_7x6x9: C[2][2]=%0d expected -3887", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd8045) begin $display("FAIL random_7x6x9: C[2][3]=%0d expected 8045", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd29445) begin $display("FAIL random_7x6x9: C[2][4]=%0d expected -29445", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd13888) begin $display("FAIL random_7x6x9: C[2][5]=%0d expected -13888", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd1189) begin $display("FAIL random_7x6x9: C[3][0]=%0d expected 1189", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd1958) begin $display("FAIL random_7x6x9: C[3][1]=%0d expected -1958", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd9182) begin $display("FAIL random_7x6x9: C[3][2]=%0d expected -9182", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd13608) begin $display("FAIL random_7x6x9: C[3][3]=%0d expected -13608", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd320) begin $display("FAIL random_7x6x9: C[3][4]=%0d expected -320", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd5805) begin $display("FAIL random_7x6x9: C[3][5]=%0d expected -5805", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd28338) begin $display("FAIL random_7x6x9: C[4][0]=%0d expected 28338", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd37963) begin $display("FAIL random_7x6x9: C[4][1]=%0d expected -37963", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd33944) begin $display("FAIL random_7x6x9: C[4][2]=%0d expected -33944", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd21682) begin $display("FAIL random_7x6x9: C[4][3]=%0d expected -21682", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd32577) begin $display("FAIL random_7x6x9: C[4][4]=%0d expected 32577", c_rd_data); errors=errors+1; end
-        c_rd_row=4; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd6216) begin $display("FAIL random_7x6x9: C[4][5]=%0d expected -6216", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=0; #1;
-        if (c_rd_data !== 32'sd19128) begin $display("FAIL random_7x6x9: C[5][0]=%0d expected 19128", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd9503) begin $display("FAIL random_7x6x9: C[5][1]=%0d expected -9503", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd7615) begin $display("FAIL random_7x6x9: C[5][2]=%0d expected -7615", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd3324) begin $display("FAIL random_7x6x9: C[5][3]=%0d expected -3324", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=4; #1;
-        if (c_rd_data !== 32'sd12061) begin $display("FAIL random_7x6x9: C[5][4]=%0d expected 12061", c_rd_data); errors=errors+1; end
-        c_rd_row=5; c_rd_col=5; #1;
-        if (c_rd_data !== 32'sd11607) begin $display("FAIL random_7x6x9: C[5][5]=%0d expected 11607", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd4981) begin $display("FAIL random_7x6x9: C[6][0]=%0d expected -4981", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd6145) begin $display("FAIL random_7x6x9: C[6][1]=%0d expected 6145", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd6095) begin $display("FAIL random_7x6x9: C[6][2]=%0d expected 6095", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd21570) begin $display("FAIL random_7x6x9: C[6][3]=%0d expected -21570", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=4; #1;
-        if (c_rd_data !== -32'sd3417) begin $display("FAIL random_7x6x9: C[6][4]=%0d expected -3417", c_rd_data); errors=errors+1; end
-        c_rd_row=6; c_rd_col=5; #1;
-        if (c_rd_data !== -32'sd908) begin $display("FAIL random_7x6x9: C[6][5]=%0d expected -908", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd33710) begin $display("FAIL random_7x6x9: C[0][0]=%0d valid=%b expected 33710", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd38638) begin $display("FAIL random_7x6x9: C[0][1]=%0d valid=%b expected -38638", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd33844) begin $display("FAIL random_7x6x9: C[0][2]=%0d valid=%b expected -33844", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd41241) begin $display("FAIL random_7x6x9: C[0][3]=%0d valid=%b expected -41241", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd34750) begin $display("FAIL random_7x6x9: C[0][4]=%0d valid=%b expected 34750", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 5);
+        if (!c_rd_valid || c_rd_data !== 32'sd9464) begin $display("FAIL random_7x6x9: C[0][5]=%0d valid=%b expected 9464", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd3320) begin $display("FAIL random_7x6x9: C[1][0]=%0d valid=%b expected 3320", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd2427) begin $display("FAIL random_7x6x9: C[1][1]=%0d valid=%b expected 2427", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd918) begin $display("FAIL random_7x6x9: C[1][2]=%0d valid=%b expected -918", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd8051) begin $display("FAIL random_7x6x9: C[1][3]=%0d valid=%b expected -8051", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd14648) begin $display("FAIL random_7x6x9: C[1][4]=%0d valid=%b expected 14648", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd3747) begin $display("FAIL random_7x6x9: C[1][5]=%0d valid=%b expected -3747", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd2954) begin $display("FAIL random_7x6x9: C[2][0]=%0d valid=%b expected 2954", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd19496) begin $display("FAIL random_7x6x9: C[2][1]=%0d valid=%b expected 19496", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd3887) begin $display("FAIL random_7x6x9: C[2][2]=%0d valid=%b expected -3887", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd8045) begin $display("FAIL random_7x6x9: C[2][3]=%0d valid=%b expected 8045", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd29445) begin $display("FAIL random_7x6x9: C[2][4]=%0d valid=%b expected -29445", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd13888) begin $display("FAIL random_7x6x9: C[2][5]=%0d valid=%b expected -13888", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd1189) begin $display("FAIL random_7x6x9: C[3][0]=%0d valid=%b expected 1189", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd1958) begin $display("FAIL random_7x6x9: C[3][1]=%0d valid=%b expected -1958", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd9182) begin $display("FAIL random_7x6x9: C[3][2]=%0d valid=%b expected -9182", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd13608) begin $display("FAIL random_7x6x9: C[3][3]=%0d valid=%b expected -13608", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd320) begin $display("FAIL random_7x6x9: C[3][4]=%0d valid=%b expected -320", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd5805) begin $display("FAIL random_7x6x9: C[3][5]=%0d valid=%b expected -5805", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd28338) begin $display("FAIL random_7x6x9: C[4][0]=%0d valid=%b expected 28338", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd37963) begin $display("FAIL random_7x6x9: C[4][1]=%0d valid=%b expected -37963", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd33944) begin $display("FAIL random_7x6x9: C[4][2]=%0d valid=%b expected -33944", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd21682) begin $display("FAIL random_7x6x9: C[4][3]=%0d valid=%b expected -21682", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd32577) begin $display("FAIL random_7x6x9: C[4][4]=%0d valid=%b expected 32577", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(4, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd6216) begin $display("FAIL random_7x6x9: C[4][5]=%0d valid=%b expected -6216", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 0);
+        if (!c_rd_valid || c_rd_data !== 32'sd19128) begin $display("FAIL random_7x6x9: C[5][0]=%0d valid=%b expected 19128", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd9503) begin $display("FAIL random_7x6x9: C[5][1]=%0d valid=%b expected -9503", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd7615) begin $display("FAIL random_7x6x9: C[5][2]=%0d valid=%b expected -7615", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd3324) begin $display("FAIL random_7x6x9: C[5][3]=%0d valid=%b expected -3324", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 4);
+        if (!c_rd_valid || c_rd_data !== 32'sd12061) begin $display("FAIL random_7x6x9: C[5][4]=%0d valid=%b expected 12061", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(5, 5);
+        if (!c_rd_valid || c_rd_data !== 32'sd11607) begin $display("FAIL random_7x6x9: C[5][5]=%0d valid=%b expected 11607", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd4981) begin $display("FAIL random_7x6x9: C[6][0]=%0d valid=%b expected -4981", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd6145) begin $display("FAIL random_7x6x9: C[6][1]=%0d valid=%b expected 6145", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd6095) begin $display("FAIL random_7x6x9: C[6][2]=%0d valid=%b expected 6095", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd21570) begin $display("FAIL random_7x6x9: C[6][3]=%0d valid=%b expected -21570", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 4);
+        if (!c_rd_valid || c_rd_data !== -32'sd3417) begin $display("FAIL random_7x6x9: C[6][4]=%0d valid=%b expected -3417", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(6, 5);
+        if (!c_rd_valid || c_rd_data !== -32'sd908) begin $display("FAIL random_7x6x9: C[6][5]=%0d valid=%b expected -908", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // three_k_tiles_4x4x40
@@ -2479,51 +2494,51 @@ module tiled_gemm_tb;
         load_b(39, 3, 8'sd26);
         run_gemm(4, 4, 40);
         if (error) begin $display("FAIL three_k_tiles_4x4x40: unexpected error, code=%0d", error_code); errors=errors+1; end
-        c_rd_row=0; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd50459) begin $display("FAIL three_k_tiles_4x4x40: C[0][0]=%0d expected -50459", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd12971) begin $display("FAIL three_k_tiles_4x4x40: C[0][1]=%0d expected 12971", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd72793) begin $display("FAIL three_k_tiles_4x4x40: C[0][2]=%0d expected -72793", c_rd_data); errors=errors+1; end
-        c_rd_row=0; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd2662) begin $display("FAIL three_k_tiles_4x4x40: C[0][3]=%0d expected -2662", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd59189) begin $display("FAIL three_k_tiles_4x4x40: C[1][0]=%0d expected -59189", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=1; #1;
-        if (c_rd_data !== -32'sd23111) begin $display("FAIL three_k_tiles_4x4x40: C[1][1]=%0d expected -23111", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd65074) begin $display("FAIL three_k_tiles_4x4x40: C[1][2]=%0d expected 65074", c_rd_data); errors=errors+1; end
-        c_rd_row=1; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd37156) begin $display("FAIL three_k_tiles_4x4x40: C[1][3]=%0d expected 37156", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd96190) begin $display("FAIL three_k_tiles_4x4x40: C[2][0]=%0d expected -96190", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd20843) begin $display("FAIL three_k_tiles_4x4x40: C[2][1]=%0d expected 20843", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=2; #1;
-        if (c_rd_data !== 32'sd4384) begin $display("FAIL three_k_tiles_4x4x40: C[2][2]=%0d expected 4384", c_rd_data); errors=errors+1; end
-        c_rd_row=2; c_rd_col=3; #1;
-        if (c_rd_data !== -32'sd30958) begin $display("FAIL three_k_tiles_4x4x40: C[2][3]=%0d expected -30958", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=0; #1;
-        if (c_rd_data !== -32'sd53257) begin $display("FAIL three_k_tiles_4x4x40: C[3][0]=%0d expected -53257", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=1; #1;
-        if (c_rd_data !== 32'sd10471) begin $display("FAIL three_k_tiles_4x4x40: C[3][1]=%0d expected 10471", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=2; #1;
-        if (c_rd_data !== -32'sd1372) begin $display("FAIL three_k_tiles_4x4x40: C[3][2]=%0d expected -1372", c_rd_data); errors=errors+1; end
-        c_rd_row=3; c_rd_col=3; #1;
-        if (c_rd_data !== 32'sd56656) begin $display("FAIL three_k_tiles_4x4x40: C[3][3]=%0d expected 56656", c_rd_data); errors=errors+1; end
+        do_read(0, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd50459) begin $display("FAIL three_k_tiles_4x4x40: C[0][0]=%0d valid=%b expected -50459", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd12971) begin $display("FAIL three_k_tiles_4x4x40: C[0][1]=%0d valid=%b expected 12971", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd72793) begin $display("FAIL three_k_tiles_4x4x40: C[0][2]=%0d valid=%b expected -72793", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(0, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd2662) begin $display("FAIL three_k_tiles_4x4x40: C[0][3]=%0d valid=%b expected -2662", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd59189) begin $display("FAIL three_k_tiles_4x4x40: C[1][0]=%0d valid=%b expected -59189", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 1);
+        if (!c_rd_valid || c_rd_data !== -32'sd23111) begin $display("FAIL three_k_tiles_4x4x40: C[1][1]=%0d valid=%b expected -23111", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd65074) begin $display("FAIL three_k_tiles_4x4x40: C[1][2]=%0d valid=%b expected 65074", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(1, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd37156) begin $display("FAIL three_k_tiles_4x4x40: C[1][3]=%0d valid=%b expected 37156", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd96190) begin $display("FAIL three_k_tiles_4x4x40: C[2][0]=%0d valid=%b expected -96190", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd20843) begin $display("FAIL three_k_tiles_4x4x40: C[2][1]=%0d valid=%b expected 20843", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 2);
+        if (!c_rd_valid || c_rd_data !== 32'sd4384) begin $display("FAIL three_k_tiles_4x4x40: C[2][2]=%0d valid=%b expected 4384", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(2, 3);
+        if (!c_rd_valid || c_rd_data !== -32'sd30958) begin $display("FAIL three_k_tiles_4x4x40: C[2][3]=%0d valid=%b expected -30958", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 0);
+        if (!c_rd_valid || c_rd_data !== -32'sd53257) begin $display("FAIL three_k_tiles_4x4x40: C[3][0]=%0d valid=%b expected -53257", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 1);
+        if (!c_rd_valid || c_rd_data !== 32'sd10471) begin $display("FAIL three_k_tiles_4x4x40: C[3][1]=%0d valid=%b expected 10471", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 2);
+        if (!c_rd_valid || c_rd_data !== -32'sd1372) begin $display("FAIL three_k_tiles_4x4x40: C[3][2]=%0d valid=%b expected -1372", c_rd_data, c_rd_valid); errors=errors+1; end
+        do_read(3, 3);
+        if (!c_rd_valid || c_rd_data !== 32'sd56656) begin $display("FAIL three_k_tiles_4x4x40: C[3][3]=%0d valid=%b expected 56656", c_rd_data, c_rd_valid); errors=errors+1; end
         @(negedge clk);
 
         // repeated gemm operations reuse storage correctly
         load_a(0, 0, 8'sd3); load_a(0, 1, 8'sd4);
         load_b(0, 0, 8'sd5); load_b(1, 0, 8'sd6);
         run_gemm(1, 1, 2);
-        c_rd_row=0; c_rd_col=0; #1;
+        do_read(0, 0);
         if (c_rd_data !== 32'sd39) begin $display("FAIL consecutive-op 1: got %0d expected 39", c_rd_data); errors=errors+1; end
         @(negedge clk);
         load_a(0, 0, -8'sd3); load_a(0, 1, -8'sd4);
         load_b(0, 0, 8'sd5); load_b(1, 0, 8'sd6);
         run_gemm(1, 1, 2);
-        c_rd_row=0; c_rd_col=0; #1;
+        do_read(0, 0);
         if (c_rd_data !== -32'sd39) begin $display("FAIL consecutive-op 2 (sign flip, not stale from op 1): got %0d expected -39", c_rd_data); errors=errors+1; end
         @(negedge clk);
 
@@ -2543,7 +2558,7 @@ module tiled_gemm_tb;
         @(negedge clk);
         load_a(0, 0, 8'sd7); load_b(0, 0, 8'sd6);
         run_gemm(1, 1, 1);
-        c_rd_row=0; c_rd_col=0; #1;
+        do_read(0, 0);
         if (c_rd_data !== 32'sd42) begin $display("FAIL reset-recovery: got %0d expected 42", c_rd_data); errors=errors+1; end
         else $display("PASS reset-recovery: got %0d", c_rd_data);
         @(negedge clk);
@@ -2558,7 +2573,7 @@ module tiled_gemm_tb;
         @(negedge clk);
         load_a(0, 0, 8'sd2); load_b(0, 0, 8'sd3);
         run_gemm(1, 1, 1);
-        c_rd_row=0; c_rd_col=0; #1;
+        do_read(0, 0);
         if (c_rd_data !== 32'sd6) begin $display("FAIL post-invalid-dim run: got %0d expected 6", c_rd_data); errors=errors+1; end
         else $display("PASS post-invalid-dim run: got %0d", c_rd_data);
 
