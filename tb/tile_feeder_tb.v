@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// End-to-end check: tile_feeder streams a 2x2 tile into pe_array with hardware-generated skew.
+// End to end check where tile_feeder streams a 2x2 tile into pe_array with hardware generated skew.
 module tile_feeder_tb;
 
     localparam ARRAY_ROWS = 2;

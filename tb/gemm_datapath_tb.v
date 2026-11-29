@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// Integrated tile_feeder -> pe_array checks at 4x4, including K split across multiple chunks, verified against an independent reference.
+// Integrated tile_feeder and pe_array checks at 4x4, including K split across multiple chunks, verified against an independent reference.
 module gemm_datapath_tb;
 
     localparam ARRAY_ROWS = 4;
