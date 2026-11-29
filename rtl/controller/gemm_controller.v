@@ -42,7 +42,7 @@ module gemm_controller #(
     output wire signed [ACC_WIDTH-1:0] c_rd_data,
     output wire                        c_rd_valid,
 
-    // Synthetic second requester for arbitration testing only, real hardware never drives these
+    // second requester into the same banked memory the native a_wr and loader paths use, flat addressed with the same row times MAX_K plus k linear encoding as a_wr_addr_lin, originally added for arbitration testing only but this is also the real port a DMA channel loads activations through once wired up, so it can genuinely stall a writer that does not retry
     input  wire                        ext_act_req_en,
     input  wire                        ext_act_req_we,
     input  wire [$clog2(MAX_M*MAX_K)-1:0] ext_act_req_addr,
