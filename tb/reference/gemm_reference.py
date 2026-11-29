@@ -109,7 +109,13 @@ def emit_verilog(cases):
     lines.append("    wire busy, done, error;")
     lines.append("    wire [2:0] error_code;")
     lines.append("    reg [3:0] c_rd_row, c_rd_col;")
+    lines.append("    reg c_rd_en;")
     lines.append("    wire signed [31:0] c_rd_data;")
+    lines.append("    wire c_rd_valid;")
+    lines.append("    reg ext_act_req_en=0, ext_act_req_we=0; reg [9:0] ext_act_req_addr=0; reg signed [7:0] ext_act_req_wr_data=0;")
+    lines.append("    wire signed [7:0] ext_act_rd_data; wire ext_act_rd_valid, ext_act_stall;")
+    lines.append("    reg ext_wgt_req_en=0, ext_wgt_req_we=0; reg [9:0] ext_wgt_req_addr=0; reg signed [7:0] ext_wgt_req_wr_data=0;")
+    lines.append("    wire signed [7:0] ext_wgt_rd_data; wire ext_wgt_rd_valid, ext_wgt_stall;")
     lines.append("")
     lines.append("""    gemm_controller #(.MAX_K(64)) dut (
         .clk(clk), .rst_n(rst_n), .start(start),
@@ -117,7 +123,13 @@ def emit_verilog(cases):
         .a_wr_en(a_wr_en), .a_wr_row(a_wr_row), .a_wr_k(a_wr_k), .a_wr_data(a_wr_data),
         .b_wr_en(b_wr_en), .b_wr_k(b_wr_k), .b_wr_col(b_wr_col), .b_wr_data(b_wr_data),
         .busy(busy), .done(done), .error(error), .error_code(error_code),
-        .c_rd_row(c_rd_row), .c_rd_col(c_rd_col), .c_rd_data(c_rd_data)
+        .c_rd_row(c_rd_row), .c_rd_col(c_rd_col), .c_rd_en(c_rd_en), .c_rd_data(c_rd_data), .c_rd_valid(c_rd_valid),
+        .ext_act_req_en(ext_act_req_en), .ext_act_req_we(ext_act_req_we), .ext_act_req_addr(ext_act_req_addr),
+        .ext_act_req_wr_data(ext_act_req_wr_data), .ext_act_rd_data(ext_act_rd_data),
+        .ext_act_rd_valid(ext_act_rd_valid), .ext_act_stall(ext_act_stall),
+        .ext_wgt_req_en(ext_wgt_req_en), .ext_wgt_req_we(ext_wgt_req_we), .ext_wgt_req_addr(ext_wgt_req_addr),
+        .ext_wgt_req_wr_data(ext_wgt_req_wr_data), .ext_wgt_rd_data(ext_wgt_rd_data),
+        .ext_wgt_rd_valid(ext_wgt_rd_valid), .ext_wgt_stall(ext_wgt_stall)
     );
 
     integer errors;
@@ -127,6 +139,9 @@ def emit_verilog(cases):
     endtask
     task load_b(input [5:0] k, input [3:0] col, input signed [7:0] d);
         begin b_wr_en=1; b_wr_k=k; b_wr_col=col; b_wr_data=d; @(negedge clk); b_wr_en=0; end
+    endtask
+    task do_read(input [3:0] row, input [3:0] col);
+        begin c_rd_row=row; c_rd_col=col; c_rd_en=1; @(negedge clk); c_rd_en=0; end
     endtask
 
     task run_gemm(input [15:0] m, input [15:0] n, input [15:0] k);
@@ -145,7 +160,7 @@ def emit_verilog(cases):
     lines.append("        rst_n=0; start=0; matrix_m=0; matrix_n=0; matrix_k=0;")
     lines.append("        a_wr_en=0; a_wr_row=0; a_wr_k=0; a_wr_data=0;")
     lines.append("        b_wr_en=0; b_wr_k=0; b_wr_col=0; b_wr_data=0;")
-    lines.append("        c_rd_row=0; c_rd_col=0;")
+    lines.append("        c_rd_row=0; c_rd_col=0; c_rd_en=0;")
     lines.append("        @(negedge clk); rst_n=1;")
     lines.append("")
 
@@ -162,10 +177,10 @@ def emit_verilog(cases):
         for i in range(case.m):
             for j in range(case.n):
                 exp = v_lit(32, case.c[i][j])
-                lines.append(f"        c_rd_row={i}; c_rd_col={j}; #1;")
+                lines.append(f"        do_read({i}, {j});")
                 lines.append(
-                    f'        if (c_rd_data !== {exp}) begin '
-                    f'$display("FAIL {case.name}: C[{i}][{j}]=%0d expected {case.c[i][j]}", c_rd_data); errors=errors+1; end'
+                    f'        if (!c_rd_valid || c_rd_data !== {exp}) begin '
+                    f'$display("FAIL {case.name}: C[{i}][{j}]=%0d valid=%b expected {case.c[i][j]}", c_rd_data, c_rd_valid); errors=errors+1; end'
                 )
         lines.append("        @(negedge clk);")
         lines.append("")
@@ -174,13 +189,13 @@ def emit_verilog(cases):
     lines.append("        load_a(0, 0, 8'sd3); load_a(0, 1, 8'sd4);")
     lines.append("        load_b(0, 0, 8'sd5); load_b(1, 0, 8'sd6);")
     lines.append("        run_gemm(1, 1, 2);")
-    lines.append('        c_rd_row=0; c_rd_col=0; #1;')
+    lines.append('        do_read(0, 0);')
     lines.append('        if (c_rd_data !== 32\'sd39) begin $display("FAIL consecutive-op 1: got %0d expected 39", c_rd_data); errors=errors+1; end')
     lines.append("        @(negedge clk);")
     lines.append("        load_a(0, 0, -8'sd3); load_a(0, 1, -8'sd4);")
     lines.append("        load_b(0, 0, 8'sd5); load_b(1, 0, 8'sd6);")
     lines.append("        run_gemm(1, 1, 2);")
-    lines.append('        c_rd_row=0; c_rd_col=0; #1;')
+    lines.append('        do_read(0, 0);')
     lines.append('        if (c_rd_data !== -32\'sd39) begin $display("FAIL consecutive-op 2 (sign flip, not stale from op 1): got %0d expected -39", c_rd_data); errors=errors+1; end')
     lines.append("        @(negedge clk);")
     lines.append("")
@@ -201,7 +216,7 @@ def emit_verilog(cases):
     lines.append("        @(negedge clk);")
     lines.append("        load_a(0, 0, 8'sd7); load_b(0, 0, 8'sd6);")
     lines.append("        run_gemm(1, 1, 1);")
-    lines.append('        c_rd_row=0; c_rd_col=0; #1;')
+    lines.append('        do_read(0, 0);')
     lines.append('        if (c_rd_data !== 32\'sd42) begin $display("FAIL reset-recovery: got %0d expected 42", c_rd_data); errors=errors+1; end')
     lines.append('        else $display("PASS reset-recovery: got %0d", c_rd_data);')
     lines.append("        @(negedge clk);")
@@ -217,7 +232,7 @@ def emit_verilog(cases):
     lines.append("        @(negedge clk);")
     lines.append("        load_a(0, 0, 8'sd2); load_b(0, 0, 8'sd3);")
     lines.append("        run_gemm(1, 1, 1);")
-    lines.append('        c_rd_row=0; c_rd_col=0; #1;')
+    lines.append('        do_read(0, 0);')
     lines.append('        if (c_rd_data !== 32\'sd6) begin $display("FAIL post-invalid-dim run: got %0d expected 6", c_rd_data); errors=errors+1; end')
     lines.append('        else $display("PASS post-invalid-dim run: got %0d", c_rd_data);')
     lines.append("")

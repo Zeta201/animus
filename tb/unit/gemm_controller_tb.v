@@ -19,7 +19,21 @@ module gemm_controller_tb;
     wire busy, done, error;
     wire [2:0] error_code;
     reg [3:0] c_rd_row, c_rd_col;
+    reg c_rd_en;
     wire signed [31:0] c_rd_data;
+    wire c_rd_valid;
+
+    reg ext_act_req_en, ext_act_req_we;
+    reg [8:0] ext_act_req_addr;
+    reg signed [7:0] ext_act_req_wr_data;
+    wire signed [7:0] ext_act_rd_data;
+    wire ext_act_rd_valid, ext_act_stall;
+
+    reg ext_wgt_req_en, ext_wgt_req_we;
+    reg [8:0] ext_wgt_req_addr;
+    reg signed [7:0] ext_wgt_req_wr_data;
+    wire signed [7:0] ext_wgt_rd_data;
+    wire ext_wgt_rd_valid, ext_wgt_stall;
 
     gemm_controller dut (
         .clk(clk), .rst_n(rst_n), .start(start),
@@ -27,7 +41,13 @@ module gemm_controller_tb;
         .a_wr_en(a_wr_en), .a_wr_row(a_wr_row), .a_wr_k(a_wr_k), .a_wr_data(a_wr_data),
         .b_wr_en(b_wr_en), .b_wr_k(b_wr_k), .b_wr_col(b_wr_col), .b_wr_data(b_wr_data),
         .busy(busy), .done(done), .error(error), .error_code(error_code),
-        .c_rd_row(c_rd_row), .c_rd_col(c_rd_col), .c_rd_data(c_rd_data)
+        .c_rd_row(c_rd_row), .c_rd_col(c_rd_col), .c_rd_en(c_rd_en), .c_rd_data(c_rd_data), .c_rd_valid(c_rd_valid),
+        .ext_act_req_en(ext_act_req_en), .ext_act_req_we(ext_act_req_we), .ext_act_req_addr(ext_act_req_addr),
+        .ext_act_req_wr_data(ext_act_req_wr_data), .ext_act_rd_data(ext_act_rd_data),
+        .ext_act_rd_valid(ext_act_rd_valid), .ext_act_stall(ext_act_stall),
+        .ext_wgt_req_en(ext_wgt_req_en), .ext_wgt_req_we(ext_wgt_req_we), .ext_wgt_req_addr(ext_wgt_req_addr),
+        .ext_wgt_req_wr_data(ext_wgt_req_wr_data), .ext_wgt_rd_data(ext_wgt_rd_data),
+        .ext_wgt_rd_valid(ext_wgt_rd_valid), .ext_wgt_stall(ext_wgt_stall)
     );
 
     integer errors;
@@ -61,6 +81,9 @@ module gemm_controller_tb;
     task load_b(input [4:0] k, input [3:0] col, input signed [7:0] d);
         begin b_wr_en=1; b_wr_k=k; b_wr_col=col; b_wr_data=d; @(negedge clk); b_wr_en=0; end
     endtask
+    task do_read(input [3:0] row, input [3:0] col);
+        begin c_rd_row=row; c_rd_col=col; c_rd_en=1; @(negedge clk); c_rd_en=0; end
+    endtask
 
     always @(posedge clk) if (dut.array_acc_clear) acc_clear_pulses = acc_clear_pulses + 1;
 
@@ -68,7 +91,9 @@ module gemm_controller_tb;
         errors = 0;
         acc_clear_pulses = 0;
         rst_n = 0; start = 0; matrix_m = 0; matrix_n = 0; matrix_k = 0;
-        a_wr_en = 0; b_wr_en = 0; c_rd_row = 0; c_rd_col = 0;
+        a_wr_en = 0; b_wr_en = 0; c_rd_row = 0; c_rd_col = 0; c_rd_en = 0;
+        ext_act_req_en = 0; ext_act_req_we = 0; ext_act_req_addr = 0; ext_act_req_wr_data = 0;
+        ext_wgt_req_en = 0; ext_wgt_req_we = 0; ext_wgt_req_addr = 0; ext_wgt_req_wr_data = 0;
         @(negedge clk);
         check_bit("reset: busy", busy, 1'b0);
         check_bit("reset: done", done, 1'b0);
@@ -121,10 +146,10 @@ module gemm_controller_tb;
         check_int("n_tiles for N=2,ARRAY_COLS=4", dut.n_tiles, 32'd1);
         check_int("k_tiles for K=2,K_MAX=16", dut.k_tiles, 32'd1);
         @(negedge clk);
-        c_rd_row=0; c_rd_col=0; #1; check_int("C[0][0]", c_rd_data, 32'd36);
-        c_rd_row=0; c_rd_col=1; #1; check_int("C[0][1]", c_rd_data, 32'd41);
-        c_rd_row=1; c_rd_col=0; #1; check_int("C[1][0]", c_rd_data, 32'd64);
-        c_rd_row=1; c_rd_col=1; #1; check_int("C[1][1]", c_rd_data, 32'd73);
+        do_read(0, 0); check_bit("C[0][0] rd_valid", c_rd_valid, 1'b1); check_int("C[0][0]", c_rd_data, 32'd36);
+        do_read(0, 1); check_int("C[0][1]", c_rd_data, 32'd41);
+        do_read(1, 0); check_int("C[1][0]", c_rd_data, 32'd64);
+        do_read(1, 1); check_int("C[1][1]", c_rd_data, 32'd73);
 
         load_a(0, 0, 8'sd1); load_a(1, 0, 8'sd1);
         load_a(2, 0, 8'sd1); load_a(3, 0, 8'sd1);
@@ -144,8 +169,8 @@ module gemm_controller_tb;
         wait (done);
         check_int("acc_clear pulses for 2 output tiles (start-while-busy ignored)", acc_clear_pulses, 32'd2);
         @(negedge clk);
-        c_rd_row=0; c_rd_col=0; #1; check_int("multi-tile C[0][0] (start-while-busy did not corrupt run)", c_rd_data, 32'd1);
-        c_rd_row=7; c_rd_col=3; #1; check_int("multi-tile C[7][3]", c_rd_data, 32'd1);
+        do_read(0, 0); check_int("multi-tile C[0][0] (start-while-busy did not corrupt run)", c_rd_data, 32'd1);
+        do_read(7, 3); check_int("multi-tile C[7][3]", c_rd_data, 32'd1);
 
         load_a(0, 0, 8'sd5);
         load_b(0, 0, 8'sd6);
@@ -169,7 +194,7 @@ module gemm_controller_tb;
         @(negedge clk); start = 0;
         wait (done);
         @(negedge clk);
-        c_rd_row=0; c_rd_col=0; #1; check_int("recovery after error", c_rd_data, 32'd30);
+        do_read(0, 0); check_int("recovery after error", c_rd_data, 32'd30);
 
         if (errors == 0)
             $display("ALL CHECKS PASSED");
