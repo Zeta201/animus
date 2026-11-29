@@ -36,7 +36,6 @@ module pe_array_tb;
     initial clk = 0;
     always #5 clk = ~clk;
 
-    // A = [[1,2],[3,4]], B = [[5,6],[7,8]] -> C = A*B = [[19,22],[43,50]]
     localparam signed [7:0] A00=1, A01=2, A10=3, A11=4;
     localparam signed [7:0] B00=5, B01=6, B10=7, B11=8;
     integer errors;

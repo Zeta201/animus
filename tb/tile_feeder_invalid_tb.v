@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// Checks tile_feeder's invalid-input handling: bad k_len, out-of-range write addresses, and K_MAX=1.
+// Checks tile_feeder invalid input handling covering bad k_len, out of range write addresses, and K_MAX=1.
 module tile_feeder_invalid_tb;
 
     localparam ARRAY_ROWS = 3;

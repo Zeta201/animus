@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// Unit-level checks for pe.v: signed MAC, accumulator clear, and reset behavior.
+// Unit level checks for pe.v covering signed MAC, accumulator clear, and reset behavior.
 module pe_tb;
 
     localparam ACT_WIDTH = 8;

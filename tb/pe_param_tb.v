@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// Checks pe.v at non-default widths, INT8 extremes, and deliberate accumulator overflow/underflow wraparound.
+// Checks pe.v at non default widths, INT8 extremes, and deliberate accumulator overflow and underflow wraparound.
 module pe_param_tb;
 
     integer errors;

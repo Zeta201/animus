@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// Sweeps tile_feeder + pe_array across 1x1, 1xN, Nx1, and larger square array shapes.
+// Sweeps tile_feeder and pe_array across 1x1, 1xN, Nx1, and larger square array shapes.
 module tile_feeder_config_tb;
 
     integer errors;
