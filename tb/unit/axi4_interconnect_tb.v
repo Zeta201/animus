@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// unit level checks for axi4_interconnect.v, reusing two already verified axi4_read_bridge instances and one axi4_write_bridge instance as the masters so this test isolates the interconnect's own arbitration and response routing rather than re-testing the bridges, all three share one real axi4_slave_mem instance behind the interconnect
+// Unit checks for axi4_interconnect.v using two read bridges and one write bridge as masters sharing one axi4_slave_mem
 module axi4_interconnect_tb;
 
     localparam DATA_WIDTH     = 8;

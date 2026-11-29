@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// unit level checks for gemm_input_adapter.v against a tiny mock bank port that can be forced to stall on command, mirroring banked_memory's registered stall timing, so the adapter's retry logic is genuinely exercised rather than just the easy always accepted case
+// Unit checks for gemm_input_adapter.v against a mock bank port that can be forced to stall, exercising the retry logic
 module gemm_input_adapter_tb;
 
     localparam DATA_WIDTH = 8;

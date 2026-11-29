@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// drives the entire chip, animus_top.v, purely through its host AXI4 Lite control port, every byte of real data crosses its one shared AXI4 port into a single external memory model, there is no direct wire access to gemm_controller or any dma channel anywhere in this test, activations and weights are loaded from external memory into gemm_controller's own banked memory through gemm_input_adapter, the gemm result is computed for real from that externally supplied data, and read back out of gemm_controller through gemm_output_adapter into the very same external memory a fresh load started from, the genuine external memory to external memory round trip generation 1.3 and 1.4 could not demonstrate since they always fed gemm_controller through its native interface directly and faked the stored result from a pre loaded pattern
+// Drives the entire chip purely through its host AXI4-Lite port, no direct wire access to gemm_controller or any dma channel, a real external memory to external memory gemm round trip
 module animus_top_tb;
 
     localparam ARRAY_ROWS    = 4;
@@ -55,7 +55,6 @@ module animus_top_tb;
     localparam OP_EXECUTE_GEMM     = 3'd4;
     localparam OP_STORE_OUTPUT     = 3'd5;
 
-    // the chip's own internal addressing, activations are row times MAX_K plus k, weights are k times MAX_N plus col, output is row times MAX_N plus col, the same linear encodings gemm_controller already uses natively, inflating the load row length and count beyond the real 2 by 2 matrices below keeps each load running longer than it takes to stage the rest of this generation's dependency graph over this slow a bus, the same real hazard generation 1.4 documented, every element beyond the real data lands in compute memory gemm_controller's own tiling never reads for a 2 by 2 run so it is harmless padding, not a correctness risk
     localparam ACT_LOAD_ROW_LEN   = MAX_K;
     localparam ACT_LOAD_ROW_CNT   = 4;
     localparam WGT_LOAD_ROW_LEN   = MAX_N;
@@ -115,7 +114,6 @@ module animus_top_tb;
         .m_axi_bresp(m_axi_bresp), .m_axi_bvalid(m_axi_bvalid), .m_axi_bready(m_axi_bready)
     );
 
-    // the one external memory the whole chip shares, standing in for real DRAM, every DMA channel's traffic was arbitrated down onto this single instance by axi4_interconnect inside the chip
     axi4_slave_mem #(.AXI_ADDR_WIDTH(AXI_ADDR_WIDTH), .AXI_DATA_WIDTH(AXI_DATA_WIDTH), .DEPTH(4096), .READ_LATENCY(2), .WRITE_LATENCY(2)) u_mem (
         .clk(clk), .rst_n(rst_n),
         .s_axi_araddr(m_axi_araddr), .s_axi_arvalid(m_axi_arvalid), .s_axi_arready(m_axi_arready),

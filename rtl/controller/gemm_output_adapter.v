@@ -1,4 +1,4 @@
-// translates a flat address into gemm_controller's row and column indexed c_rd interface, exposing a dma_channel source port compatible shape instead, row equals the address divided by MAX_N and column the remainder, the exact same linear encoding gemm_controller's own internal output_sram already uses for out_sram_wr_addr, so a store output transfer that uses MAX_N as its source stride lands on the right element every time. requires MAX_N to be a power of two so this division is a plain bit slice rather than a hardware divider, true of every default configuration in this project. output_sram never stalls since nothing else contends for its single read port, so this adapter is a stateless pass through, not a retrying queue like gemm_input_adapter.v
+// Translates a flat address into gemm_controller's row and column indexed c_rd interface, row is address divided by MAX_N and column the remainder, matching out_sram_wr_addr's own encoding, requires MAX_N to be a power of two so this is a plain bit slice.
 module gemm_output_adapter #(
     parameter ACC_WIDTH  = 32,
     parameter MAX_M      = 16,

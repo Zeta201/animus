@@ -1,6 +1,6 @@
 `timescale 1ns/1ps
 
-// unit level checks for gemm_output_adapter.v against a tiny mock c_rd responder that mirrors output_sram's one cycle registered latency and never stalls, so this test isolates the address decomposition itself, maps flat address 0 to row 0 col 0, address MAX_N-1 to row 0 col MAX_N-1, and address MAX_N to row 1 col 0, exactly matching out_sram_rd_addr_lin's row times MAX_N plus col encoding inside gemm_controller
+// Unit checks for gemm_output_adapter.v against a mock c_rd responder, verifying flat addresses decode to the right row and column
 module gemm_output_adapter_tb;
 
     localparam ACC_WIDTH = 32;

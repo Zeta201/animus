@@ -1,4 +1,4 @@
-// the whole chip, a host drives every operation through one AXI4-Lite control port and every byte of real data crosses one shared AXI4 port to a single external memory, internally the AXI4-Lite register slave feeds the command processor, which dispatches to three DMA channels, two loading activations and weights straight into gemm_controller's own banked memory through gemm_input_adapter, which turns their fire and forget writes into the retrying protocol that memory's second port actually needs, and one storing gemm_controller's computed result back out through gemm_output_adapter, which turns its row and column indexed read interface into a flat address a DMA channel can walk. all three DMA channels reach external memory through their own AXI4 bridge, arbitrated down onto the one shared port by axi4_interconnect rather than each getting a dedicated memory of its own
+// The whole chip, host control through one AXI4-Lite port, three DMA channels load activations and weights into gemm_controller's banked memory through gemm_input_adapter and store its result out through gemm_output_adapter, all sharing one external memory through axi4_interconnect
 module animus_top #(
     parameter ARRAY_ROWS    = 4,
     parameter ARRAY_COLS    = 4,
@@ -26,7 +26,6 @@ module animus_top #(
     input  wire clk,
     input  wire rst_n,
 
-    // host control, every operation this chip performs is issued through this port
     input  wire [HOST_ADDR_WIDTH-1:0] s_axi_awaddr,
     input  wire                       s_axi_awvalid,
     output wire                       s_axi_awready,
@@ -46,7 +45,6 @@ module animus_top #(
     input  wire                       s_axi_rready,
     output wire                       irq,
 
-    // the one shared port towards external memory, every DMA channel's traffic is arbitrated down onto this single port
     output wire [AXI_ADDR_WIDTH-1:0] m_axi_araddr,
     output wire                      m_axi_arvalid,
     input  wire                      m_axi_arready,
@@ -232,7 +230,6 @@ module animus_top #(
         .req_en(wgt_req_en), .req_we(wgt_req_we), .req_addr(wgt_req_addr), .req_wr_data(wgt_req_wr_data), .req_stall(ext_wgt_stall)
     );
 
-    // channel 2, store output, gemm_controller's own computed result through the output adapter, out through a write bridge to external memory
     wire dma2_src_en; wire [ADDR_WIDTH-1:0] dma2_src_addr;
     wire [ACC_WIDTH-1:0] dma2_src_rd_data; wire dma2_src_rd_valid;
     wire dma2_dst_en, dma2_dst_we; wire [ADDR_WIDTH-1:0] dma2_dst_addr; wire [ACC_WIDTH-1:0] dma2_dst_wr_data;
@@ -275,7 +272,6 @@ module animus_top #(
         .m_axi_bresp(wb_store_bresp), .m_axi_bvalid(wb_store_bvalid), .m_axi_bready(wb_store_bready)
     );
 
-    // every dma channel's axi4 traffic is arbitrated down onto the one shared external memory port exposed at this chip's boundary, rather than each getting a dedicated memory of its own
     axi4_interconnect #(
         .NUM_READ_MASTERS(2), .NUM_WRITE_MASTERS(1),
         .AXI_ADDR_WIDTH(AXI_ADDR_WIDTH), .AXI_DATA_WIDTH(AXI_DATA_WIDTH)

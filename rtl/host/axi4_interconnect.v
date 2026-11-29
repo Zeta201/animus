@@ -1,4 +1,4 @@
-// arbitrates any number of AXI4 read masters and any number of AXI4 write masters down onto one shared AXI4 slave port, so several DMA channels reaching toward external memory through their own bridges can land on one real memory instance instead of each needing a dedicated one. read and write arbitration are fully independent, mirroring how axi4_slave_mem itself runs its read and write state machines independently, and each side picks its next master with dma_arbiter.v's existing round robin logic rather than a fresh arbiter. single beat only, matching every bridge and slave model in this generation, no arlen, arsize or arburst handling since axi4_slave_mem does not expose any
+// Arbitrates any number of AXI4 read masters and write masters down onto one shared AXI4 slave port, read and write sides arbitrate independently, each using dma_arbiter.v's round robin logic
 module axi4_interconnect #(
     parameter NUM_READ_MASTERS  = 2,
     parameter NUM_WRITE_MASTERS = 1,

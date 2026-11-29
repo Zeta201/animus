@@ -1,4 +1,4 @@
-// adapts dma_channel's fire and forget destination port into the stall and retry protocol gemm_controller's ext_act_req and ext_wgt_req ports actually require, queuing every write into a request_fifo the instant it is asserted and holding each one steady against the bank's stall output until it is genuinely accepted, the same retry pattern gemm_controller already uses internally for its own host write path, just applied to a port that was never driven by anything dma shaped before
+// Adapts dma_channel's fire and forget writes into the stall and retry protocol ext_act_req and ext_wgt_req actually require, queuing each write in a request_fifo and retrying against the bank's stall output until accepted.
 module gemm_input_adapter #(
     parameter DATA_WIDTH = 8,
     parameter ADDR_WIDTH = 9,
@@ -56,7 +56,6 @@ module gemm_input_adapter #(
         .count    ()
     );
 
-    // every cycle the fifo has an entry it is offered to the bank port, a losing round against the bank's own second requester just retries the same entry next cycle since the fifo has not popped it yet
     wire issue       = fifo_rd_valid;
     assign req_en      = issue;
     assign req_we      = issue;
