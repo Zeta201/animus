@@ -21,8 +21,12 @@ RTL_DMA_CHANNEL  := rtl/dma/dma_channel.v
 RTL_DMA_ENGINE   := rtl/dma/dma_arbiter.v rtl/dma/dma_channel.v rtl/dma/dma_engine.v rtl/memory/activation_sram.v rtl/memory/weight_sram.v
 RTL_CMD_PROC     := rtl/command/command_processor.v
 RTL_CMD_SYSTEM   := rtl/dma/dma_channel.v rtl/command/command_processor.v $(RTL_CONTROLLER) rtl/memory/activation_sram.v rtl/memory/weight_sram.v
+RTL_AXI4LITE_REGS := rtl/host/axi4lite_slave_regs.v rtl/command/command_processor.v
+RTL_AXI4_RBRIDGE  := rtl/host/axi4_read_bridge.v tb/reference/axi4_slave_mem.v
+RTL_AXI4_WBRIDGE  := rtl/host/axi4_write_bridge.v rtl/memory/request_fifo.v tb/reference/axi4_slave_mem.v
+RTL_HOST_SYSTEM   := rtl/host/axi4lite_slave_regs.v rtl/host/axi4_read_bridge.v rtl/host/axi4_write_bridge.v rtl/command/command_processor.v rtl/dma/dma_channel.v rtl/memory/activation_sram.v rtl/memory/weight_sram.v $(RTL_CONTROLLER) tb/reference/axi4_slave_mem.v
 
-TESTS := pe_tb pe_param_tb pe_array_tb tile_feeder_tb tile_feeder_config_tb tile_feeder_invalid_tb gemm_datapath_tb gemm_controller_tb tiled_gemm_tb activation_sram_tb weight_sram_tb output_sram_tb accumulator_sram_tb memory_arbiter_tb banked_memory_tb double_buffer_tb request_fifo_tb gemm_overlap_tb gemm_arbitration_tb memory_bandwidth_tb dma_arbiter_tb dma_channel_tb dma_engine_tb command_processor_tb command_processor_system_tb
+TESTS := pe_tb pe_param_tb pe_array_tb tile_feeder_tb tile_feeder_config_tb tile_feeder_invalid_tb gemm_datapath_tb gemm_controller_tb tiled_gemm_tb activation_sram_tb weight_sram_tb output_sram_tb accumulator_sram_tb memory_arbiter_tb banked_memory_tb double_buffer_tb request_fifo_tb gemm_overlap_tb gemm_arbitration_tb memory_bandwidth_tb dma_arbiter_tb dma_channel_tb dma_engine_tb command_processor_tb command_processor_system_tb axi4lite_slave_regs_tb axi4_read_bridge_tb axi4_write_bridge_tb host_interface_system_tb
 
 SRC_pe_tb                  := $(RTL_PE) tb/unit/pe_tb.v
 SRC_pe_param_tb             := $(RTL_PE) tb/unit/pe_param_tb.v
@@ -49,6 +53,10 @@ SRC_dma_channel_tb          := $(RTL_DMA_CHANNEL) tb/unit/dma_channel_tb.v
 SRC_dma_engine_tb           := $(RTL_DMA_ENGINE) tb/integration/dma_engine_tb.v
 SRC_command_processor_tb        := $(RTL_CMD_PROC) tb/unit/command_processor_tb.v
 SRC_command_processor_system_tb := $(RTL_CMD_SYSTEM) tb/integration/command_processor_system_tb.v
+SRC_axi4lite_slave_regs_tb      := $(RTL_AXI4LITE_REGS) tb/unit/axi4lite_slave_regs_tb.v
+SRC_axi4_read_bridge_tb         := $(RTL_AXI4_RBRIDGE) tb/unit/axi4_read_bridge_tb.v
+SRC_axi4_write_bridge_tb        := $(RTL_AXI4_WBRIDGE) tb/unit/axi4_write_bridge_tb.v
+SRC_host_interface_system_tb    := $(RTL_HOST_SYSTEM) tb/integration/host_interface_system_tb.v
 
 .DEFAULT_GOAL := regression
 .PHONY: all regression clean $(TESTS)
