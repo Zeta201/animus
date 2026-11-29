@@ -1,0 +1,7 @@
+build/
+*.out
+*.vcd
+*.log
+
+.DS_Store
+.milestones.md
