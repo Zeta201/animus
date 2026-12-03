@@ -301,6 +301,18 @@ Known verification limits:
 
 All numbers below are RTL simulation cycle counts from this repository's own testbenches, measured at the 4×4 array default. They describe relative behavior inside the simulated design, not clock frequency, real throughput, or any hardware measurement, since no synthesis or hardware run has happened yet.
 
+From `tb/integration/pe_array_benchmark_tb.v`, the baseline for the current 4×4 array, 16 MACs per cycle at peak. This is the reference point future array sizes (8×8, 16×16, 32×32) get compared against:
+
+| Case | Cycles | Achieved MACs/cycle | Utilization vs. peak |
+|---|---|---|---|
+| 4×4×4 | 134 | 0.477 | 29.8% |
+| 4×4×16 | 434 | 0.589 | 36.8% |
+| 16×16×16 | 4049 | 1.011 | 63.1% |
+| 32×32×32 | 29825 | 1.098 | 68.6% |
+| 64×64×64 | 232385 | 1.128 | 70.5% |
+
+Utilization climbs with problem size for the same reason overlap does below: a 4×4×4 GEMM is mostly pipeline fill and drain with nothing to hide it behind, while a 64×64×64 GEMM spends most of its cycles with tiling and K-chunk prefetch genuinely overlapping array execution.
+
 From `tb/integration/gemm_overlap_tb.v`, measuring load/compute overlap at the 4×4 array default:
 
 | Case | Total cycles | Loader active | Array busy | Overlap vs. full tile window |
