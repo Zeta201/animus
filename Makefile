@@ -30,7 +30,7 @@ RTL_GEMM_OUT_ADAPTER := rtl/controller/gemm_output_adapter.v
 RTL_AXI4_INTERCONNECT := rtl/host/axi4_interconnect.v rtl/dma/dma_arbiter.v rtl/host/axi4_read_bridge.v rtl/host/axi4_write_bridge.v rtl/memory/request_fifo.v tb/reference/axi4_slave_mem.v
 RTL_ANIMUS_TOP := rtl/host/axi4lite_slave_regs.v rtl/host/axi4_read_bridge.v rtl/host/axi4_write_bridge.v rtl/host/axi4_interconnect.v rtl/command/command_processor.v rtl/dma/dma_arbiter.v rtl/dma/dma_channel.v rtl/controller/gemm_input_adapter.v rtl/controller/gemm_output_adapter.v $(RTL_CONTROLLER) rtl/top/animus_top.v tb/reference/axi4_slave_mem.v
 
-TESTS := pe_tb pe_param_tb pe_array_tb tile_feeder_tb tile_feeder_config_tb tile_feeder_invalid_tb gemm_datapath_tb gemm_controller_tb tiled_gemm_tb activation_sram_tb weight_sram_tb output_sram_tb accumulator_sram_tb memory_arbiter_tb banked_memory_tb double_buffer_tb request_fifo_tb gemm_overlap_tb gemm_arbitration_tb memory_bandwidth_tb dma_arbiter_tb dma_channel_tb dma_engine_tb command_processor_tb command_processor_system_tb axi4lite_slave_regs_tb axi4_read_bridge_tb axi4_write_bridge_tb host_interface_system_tb gemm_input_adapter_tb gemm_output_adapter_tb axi4_interconnect_tb animus_top_tb
+TESTS := pe_tb pe_param_tb pe_array_tb tile_feeder_tb tile_feeder_config_tb tile_feeder_invalid_tb gemm_datapath_tb gemm_controller_tb tiled_gemm_tb activation_sram_tb weight_sram_tb output_sram_tb accumulator_sram_tb memory_arbiter_tb banked_memory_tb double_buffer_tb request_fifo_tb gemm_overlap_tb pe_array_benchmark_tb gemm_arbitration_tb memory_bandwidth_tb dma_arbiter_tb dma_channel_tb dma_engine_tb command_processor_tb command_processor_system_tb axi4lite_slave_regs_tb axi4_read_bridge_tb axi4_write_bridge_tb host_interface_system_tb gemm_input_adapter_tb gemm_output_adapter_tb axi4_interconnect_tb animus_top_tb
 
 SRC_pe_tb                  := $(RTL_PE) tb/unit/pe_tb.v
 SRC_pe_param_tb             := $(RTL_PE) tb/unit/pe_param_tb.v
@@ -50,6 +50,7 @@ SRC_banked_memory_tb        := $(RTL_BANKED) tb/unit/banked_memory_tb.v
 SRC_double_buffer_tb        := $(RTL_DBUF) tb/unit/double_buffer_tb.v
 SRC_request_fifo_tb         := $(RTL_FIFO) tb/unit/request_fifo_tb.v
 SRC_gemm_overlap_tb         := $(RTL_CONTROLLER) tb/integration/gemm_overlap_tb.v
+SRC_pe_array_benchmark_tb   := $(RTL_CONTROLLER) tb/integration/pe_array_benchmark_tb.v
 SRC_gemm_arbitration_tb     := $(RTL_CONTROLLER) tb/integration/gemm_arbitration_tb.v
 SRC_memory_bandwidth_tb     := $(RTL_BANDWIDTH) tb/integration/memory_bandwidth_tb.v
 SRC_dma_arbiter_tb          := $(RTL_DMA_ARBITER) tb/unit/dma_arbiter_tb.v
